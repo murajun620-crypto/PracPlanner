@@ -1320,6 +1320,36 @@ select {
 }
 
 @media(max-width:345px) {
+  .rail {
+    display: grid;
+    grid-template-columns: max-content minmax(0,1fr);
+    column-gap: 12px;
+    padding: 12px 15px;
+  }
+  .rail .brand {
+    gap: 5px;
+  }
+  .rail .brand img {
+    width: 25px;
+    height: 25px;
+  }
+  .rail .brand-type {
+    font-size: 18px;
+  }
+  .rail-foot {
+    white-space: nowrap;
+  }
+  .rail-end, .rail #app-update {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .rail .app-update-row {
+    justify-content: flex-end;
+    column-gap: 5px;
+  }
+  .rail .app-update .app-update-check {
+    padding-inline: 3px;
+  }
   main {
     padding-left: 10px;
     padding-right: 10px;

@@ -15,7 +15,20 @@
   border-radius: 16px;
   background: var(--cal-panel);
 }
-.pp-cal-heading h2 { margin: 0; font-size: 16px; line-height: 1.45; }
+.pp-cal .pp-cal-teams { padding: 0; }
+.team-summary {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 46px; padding: 5px 14px; border-radius: inherit;
+  list-style: none; cursor: pointer;
+}
+.team-summary::-webkit-details-marker { display: none; }
+.team-summary > .icon { flex: none; color: var(--cal-accent); }
+.team-summary > .icon:last-child { color: var(--cal-muted); }
+.pp-cal-teams[open] > .team-summary > .icon:last-child { transform: rotate(90deg); }
+.team-title { font-weight: 700; font-size: 13px; line-height: 1.4; }
+.team-brief { margin-left: auto; white-space: nowrap; color: var(--cal-muted); font-size: 11px; }
+.team-brief.team-attention { color: #f7bc88; }
+.team-content { border-top: 1px solid var(--cal-line); padding: 7px 14px 14px; }
 .pp-cal button, .pp-cal summary, .pp-cal a { -webkit-tap-highlight-color: transparent; }
 .pp-cal :is(button, summary, a, input, select):focus-visible { outline: 2px solid var(--cal-accent); outline-offset: 2px; }
 .pp-cal .pp-cal-small-btn, .pp-cal .pp-cal-btn {

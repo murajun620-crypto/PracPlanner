@@ -80,7 +80,10 @@ function moveDate(selected, mode, direction) {
 }
 
 function renderSettings(panel, config, save) {
-  panel.innerHTML = `<header class="pp-cal-heading"><h2>Googleカレンダー連携</h2></header>
+  panel.innerHTML = `<summary class="team-summary">
+    ${icon("calendar",16)}<span class="team-title">Googleカレンダー連携</span>
+    <span class="team-brief" aria-live="polite"></span>${icon("chevron-right",15)}
+  </summary><div class="team-content">
     <div class="team-status" role="status" aria-live="polite"></div>
     <div class="team-actions"></div>
     <details class="pp-cal-settings"><summary class="pp-cal-small-btn">${icon("calendar",15)} ${config.ids.some(Boolean) ? "連携設定" : "カレンダーを連携"}</summary>
@@ -95,7 +98,7 @@ function renderSettings(panel, config, save) {
       <p class="pp-cal-muted">自主練はアプリ内で管理します。Google側の予定は読み取り専用です。
         <a href="https://github.com/murajun620-crypto/PracPlanner#googleカレンダーを読み取るための初期設定" target="_blank" rel="noopener noreferrer">初期設定の手順 ↗</a></p>
       <p role="alert" class="form-error"></p><button type="submit" class="pp-cal-btn">設定を保存</button>
-    </form></details>`;
+    </form></details></div>`;
   if (config.ids.some(Boolean)) {
     const original = document.createElement("details");
     original.className = "team-original";
@@ -108,7 +111,7 @@ function renderSettings(panel, config, save) {
       frame.src = googleUrl(config.ids);
       original.append(frame);
     });
-    panel.append(original);
+    panel.querySelector(".team-content").append(original);
   }
   const form = panel.querySelector("form");
   form.elements.method.value = config.method;
@@ -156,8 +159,9 @@ export function mountCalendar(root, {plans = [], selectedDate, onAddPlan, onSele
   let authReady = false, authError = "", feedback = "";
   let loadedRange = null, errors = [], events = [], lastRead = 0;
   let authGeneration = 0;
+  let needsAttention = false;
 
-  root.innerHTML = '<div class="pp-cal"><section class="pp-cal-card pp-cal-teams"></section><div class="team-view"></div></div>';
+  root.innerHTML = '<div class="pp-cal"><details class="pp-cal-card pp-cal-teams"></details><div class="team-view"></div></div>';
   const view = root.querySelector(".team-view");
   const panel = root.querySelector(".pp-cal-teams");
   const clientId = () => config.clientId || calendarDefaults.clientId;
@@ -200,13 +204,34 @@ export function mountCalendar(root, {plans = [], selectedDate, onAddPlan, onSele
     const hasToken = Boolean(authToken());
     const needsLogin = names.length && config.method === "login" && clientId() && !hasToken;
     const canRead = names.length && (config.method === "public" ? apiKey() : hasToken);
+    const problem = Boolean(authError || errors.length);
+    const attention = problem || Boolean(names.length && !canRead);
+    let label = "接続中";
     let message = feedback;
-    if (!names.length) message ||= "部活・クラブを連携すると、自主練と同じカレンダーに予定が表示されます。";
-    else if (loading) message = `${names.join("・")}の予定を読み込み中…`;
-    else if (authError) message = authError;
-    else if (needsLogin) message = "予定を共有されたGoogleアカウントで接続してください。";
-    else if (!canRead) message = config.method === "public" ? "IDを登録済みです。「連携設定」に公開カレンダー用のAPIキーを入力してください。" : "IDを登録済みです。「連携設定」にOAuthクライアントIDを入力してください。";
-    else if (lastRead && !errors.length) message = `${names.join("・")}の予定を反映しました。最終更新 ${new Date(lastRead).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})}`;
+    if (!names.length) {
+      label = "未設定";
+      message ||= "部活・クラブを連携すると、自主練と同じカレンダーに予定が表示されます。";
+    } else if (loading) {
+      label = "読み込み中";
+      message = `${names.join("・")}の予定を読み込み中…`;
+    } else if (problem) {
+      label = "要確認";
+      message = authError;
+    } else if (needsLogin) {
+      label = "要ログイン";
+      message = "予定を共有されたGoogleアカウントで接続してください。";
+    } else if (!canRead) {
+      label = "要設定";
+      message = config.method === "public" ? "IDを登録済みです。「連携設定」に公開カレンダー用のAPIキーを入力してください。" : "IDを登録済みです。「連携設定」にOAuthクライアントIDを入力してください。";
+    } else if (lastRead) {
+      label = "連携済み";
+      message = `${names.join("・")}の予定を反映しました。最終更新 ${new Date(lastRead).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})}`;
+    }
+    const brief = panel.querySelector(".team-brief");
+    if (brief.textContent !== label) brief.textContent = label;
+    brief.classList.toggle("team-attention", attention);
+    if (attention && !needsAttention) panel.open = true;
+    needsAttention = attention;
     const info = panel.querySelector(".team-status");
     info.replaceChildren();
     if (message) info.append(document.createTextNode(message));
@@ -274,6 +299,7 @@ export function mountCalendar(root, {plans = [], selectedDate, onAddPlan, onSele
     }
   }
   function buildSettings() {
+    panel.open = !(config.ids.some(Boolean) && (config.method === "public" ? apiKey() : authToken()));
     renderSettings(panel, config, next => {
       if (next.method !== config.method || next.clientId !== config.clientId || !next.ids.some(Boolean)) clearCalendarAccess();
       config = next;
@@ -295,6 +321,7 @@ export function mountCalendar(root, {plans = [], selectedDate, onAddPlan, onSele
     try {
       await authorizeCalendar(clientId());
       if (disposed || generation !== authGeneration) return;
+      panel.open = false;
       await update(true);
     } catch (error) {
       if (!disposed && generation === authGeneration) authError = error.message;
