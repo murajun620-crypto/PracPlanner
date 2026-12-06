@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101411">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; frame-src https://calendar.google.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="description" content="バスケットボール自主練の計画、実施記録、バッジコレクション">
+  <title>COURTLOG | 自主練ダッシュボード</title>
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./plan-view.css">
+  <link rel="stylesheet" href="./badges.css">
+  <link rel="stylesheet" href="./calendar.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">本文へ</a>
+  <div class="shell">
+    <aside class="rail">
+      <a class="brand" href="#home" aria-label="COURTLOG ホーム">
+        <img src="./assets/icon.svg" width="41" height="41" alt="">
+        <span class="brand-type">COURT<span>LOG</span><small>BASKETBALL TRAINING</small></span>
+      </a>
+      <nav id="side-nav" aria-label="メインメニュー"></nav>
+      <div class="rail-foot"><span class="storage-dot"></span> この端末に記録を保存</div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div id="page"></div>
+      <noscript>COURTLOG を使うには、ブラウザーで JavaScript を有効にしてください。</noscript>
+    </main>
+  </div>
+  <nav id="mobile-nav" aria-label="画面ナビゲーション"></nav>
+  <dialog id="editor" aria-labelledby="editor-title"></dialog>
+  <div id="notice" role="status" aria-live="polite"></div>
+</body>
+</html>
