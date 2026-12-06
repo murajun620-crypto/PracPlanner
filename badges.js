@@ -1,4 +1,6 @@
-import { CATEGORIES, TIERS, getBadges } from "./planner.js";
+import { getAwardLedger, getStats, todayKey, UNKNOWN_AWARD_DATE } from "./planner.js";
+import { ACHIEVEMENTS, isAwardKey } from "./achievements.js";
+import { esc } from "./ui.js";
 
 const metals = {
   bronze:   ["#ffe4ac", "#e3a769", "#ac6035", "#673a26", "#322017"],
@@ -17,7 +19,34 @@ function icon(name, size = 18) {
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
 }
 
+// Icons for revealed achievements are drawn in a 24-unit stamp at the centre of the crest.
+const stamps = {
+  dribble: '<circle cx="13" cy="14" r="7"/><path d="m8 9 10 10m-12-4 14-3m-8-5c-1 4 .7 9 5 12M2 4l4 2m-5 3 3 1"/>',
+  "strength-upper": '<g transform="rotate(-25 12 12)"><path d="M7 12h10M2 10v4m2-7v10m3-12v14m10-14v14m3-12v10m2-7v4"/></g>',
+  "strength-lower": '<path d="m7 3 2 6 6 3-5 5 4 3h6l1-2-5-2 4-5-9-8M5 21h4"/>',
+  running: '<circle cx="15.5" cy="3.5" r="1.5"/><path d="m7 11 3-5 4 1 2 5 5-1m-9-3-3 6 5 3-2 5m-3-8-3 4H2"/>',
+  ladder: '<g transform="rotate(22 12 12)"><path d="M7 2v20M17 2v20M7 5h10M7 10h10M7 15h10M7 20h10"/></g>',
+  tipoff: '<rect x="1.5" y="5" width="21" height="14" rx="1.5"/><path d="M12 5v14M2 9h4v6H2m20-6h-4v6h4"/><circle cx="12" cy="12" r="3"/>',
+  rope: '<path d="M5 8c-6 15 20 15 14 0M4 8l2-5m12 0 2 5"/><circle cx="6" cy="4" r="1.1"/><circle cx="18" cy="4" r="1.1"/>',
+  target: '<circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.5"/>',
+  crown: '<path d="m2 7 5 3.6L12 4l5 6.6L22 7l-3 11H5zM6 21h12"/>',
+  compass: '<circle cx="12" cy="12" r="9.3"/><path d="m16.7 6.7-2.4 7.4-7.3 3 2.7-7.2z"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M4 10h16m-12 5 3 3 5-5"/>',
+  sunrise: '<path d="M2 17h20M5 20h14M6 16a6 6 0 0 1 12 0M12 2v4m-8 1 3 3m13-3-3 3M1 12l3 1m19-1-3 1"/>',
+  flame: '<path d="M12.8 2c1 5.2-2.9 6.8-1.1 10 1.9-.9 3.4-3.3 3.4-5.5 3.7 3.2 5.2 6.7 4.7 9.5-.8 4.3-4 6.2-8.1 6.1-5.3-.2-8.3-3.5-7.8-8 .4-2.5 1.5-4.1 3.4-6.4 0 2 .4 3.1 1.2 3.8C8.1 6.5 11 5.2 12.8 2z"/>',
+  bolt: '<path d="M14 2 4 14h7l-1 8L21 9h-8z"/>',
+  clock: '<circle cx="12" cy="12" r="9.2"/><path d="M12 6v6l4 3"/>',
+  hourglass: '<path d="M5 3h14M5 21h14M7 3c0 5 1 6.1 5 9-4 3-5 4.1-5 9m10-18c0 5-1 6-5 9 4 3 5 4.1 5 9m-9-3h8"/>',
+  shield: '<path d="m12 2 8.5 3.5-.7 8.5c-.4 3.4-3.6 6.3-7.8 8-4.4-1.8-7.5-4.8-7.8-8L3.5 5.5z"/><path d="m8.5 11.7 2.7 2.8 4.6-5"/>',
+  star: '<path d="m12 2 3.1 6.3 7 .9-5.1 5 1.3 7-6.3-3.4-6.3 3.4 1.3-7-5.1-5 7-.9z"/>',
+  return: '<path d="m8.5 3-6 6 6 5M3 9h10a7 7 0 0 1 0 14m-3-4 3 4"/>',
+};
+
 function emblem(category, face, dark, shine) {
+  if (stamps[category]) return `<g transform="translate(65 36) scale(2.1)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(0 .65)" stroke="${dark}" stroke-width="2.25">${stamps[category]}</g>
+    <g stroke="${shine}" stroke-width="1.55">${stamps[category]}</g>
+  </g>`;
   const accents = {
     handling: `<circle cx="90" cy="62" r="25" fill="${face}" stroke="${shine}"/>
       <g transform="rotate(-23 90 62)" fill="none" stroke="${dark}" stroke-width="2.6">
@@ -33,9 +62,9 @@ function emblem(category, face, dark, shine) {
 }
 
 // A single crest is struck in four metals, with a different relief for each skill.
-function medal(category, tier, place) {
-  const [light, mid, copper, shadow, dark] = metals[tier.id];
-  const id = `bd-${place}-${category}-${tier.id}`;
+function medal(award, place) {
+  const [light, mid, copper, shadow, dark] = metals[award.tier];
+  const id = `bd-${place}-${award.id}`;
   const edge = `url(#${id}-edge)`;
   const face = `url(#${id}-face)`;
   const border = "M90 7 138 24l-2 46c-1 26-17 50-46 67-29-17-45-41-46-67l-2-46Z";
@@ -61,7 +90,7 @@ function medal(category, tier, place) {
     <path d="m90 20 36 13-1.5 36c-1 20-13 39-34.5 54-21.5-15-33.5-34-34.5-54L54 33Z" stroke="${copper}" stroke-width="1.4"/>
     <path d="m47 26 43-16 38 14-38-11-40 15 2 36z" fill="${light}" opacity=".65"/>
     <path d="m90 25 2 4.3 4.7.5-3.5 3 .9 4.4-4.1-2.3-4.1 2.3.9-4.4-3.5-3 4.7-.5Z" fill="${edge}"/>
-    ${emblem(category, face, dark, light)}
+    ${emblem(award.symbol, face, dark, light)}
     <path d="m37 88 22 2 2 13-24 2 6-9zm106 0-22 2-2 13 24 2-6-9z" fill="${face}" stroke="${dark}" stroke-width="1.4"/>
     <path d="m53 89 14-4v18l-14 4zm74 0-14-4v18l14 4z" fill="${shadow}" stroke="${dark}" stroke-width="1.2"/>
     <path d="M53 89q37 8 74 0v12q-37 10-74 0Z" fill="${edge}" stroke="${dark}" stroke-width="1.4"/>
@@ -71,83 +100,168 @@ function medal(category, tier, place) {
   </svg>`;
 }
 
-function progress(badge, tier) {
-  const byRate = tier.rate && badge.total ? badge.count * 100 / (badge.total * tier.rate) : 1;
-  return Math.min(badge.count / tier.count, byRate, 1);
+const scopeNames = { monthly: "月間", career: "通期", skill: "種目" };
+const tierNames = { bronze: "ブロンズ", silver: "シルバー", gold: "ゴールド", platinum: "プラチナ" };
+const tierRank = { bronze: 0, silver: 1, gold: 2, platinum: 3 };
+const scopeRank = { skill: 0, career: 1, monthly: 2 };
+const definitions = new Map(ACHIEVEMENTS.map(def => [def.id, def]));
+
+function unpack(key) {
+  if (!isAwardKey(key)) return null;
+  const [id, month] = key.split("@");
+  return { award: definitions.get(id), month };
 }
 
-function meter(fraction) {
-  const value = Math.round(100 * fraction);
-  return `<div class="bd-meter" role="meter" aria-label="獲得条件の進捗" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><span style="width:${value}%"></span></div>`;
+function awardKeys(ledger) {
+  return Object.keys(ledger).filter(isAwardKey);
 }
 
-function stage(badge, tier, place) {
-  return `<div class="bd-stage"><div class="bd-orbit" aria-hidden="true"></div>${medal(badge.category, tier, place)}</div>`;
+function featuredFirst(a, b) {
+  return tierRank[b.award.tier] - tierRank[a.award.tier] ||
+    scopeRank[b.award.scope] - scopeRank[a.award.scope] ||
+    (b.month || "").localeCompare(a.month || "") ||
+    a.award.id.localeCompare(b.award.id);
 }
 
-export function renderBadgeSpotlight(practices) {
-  const badges = getBadges(practices);
-  const plansPerCategory = new Map();
-  for (const practice of practices) {
-    plansPerCategory.set(practice.category, (plansPerCategory.get(practice.category) || 0) + 1);
-  }
-  const goals = badges.filter(badge => badge.nextLevel).sort((a, b) =>
-    progress(b, b.nextLevel) - progress(a, a.nextLevel) ||
-    (plansPerCategory.get(b.category) || 0) - (plansPerCategory.get(a.category) || 0)
-  );
-  const badge = goals[0] || badges[0];
-  const tier = badge.nextLevel || badge.level;
-  const rule = tier.rate ? `<span>達成率 ${badge.rate}% / ${tier.rate}%</span>` : "";
+function discoveredTypes(ledger) {
+  return new Set(awardKeys(ledger).map(key => unpack(key).award.id));
+}
+
+export function countAwardTypes(ledger) {
+  return discoveredTypes(ledger).size;
+}
+
+function monthLabel(month) {
+  const [year, number] = month.split("-");
+  return `${year}年${Number(number)}月`;
+}
+
+function discoveryDate(value) {
+  if (!value || value === UNKNOWN_AWARD_DATE) return "取得日未記録";
+  const [year, month, day] = value.split("-");
+  return `${year}年${Number(month)}月${Number(day)}日 獲得`;
+}
+
+function secretMedal() {
+  return `<svg class="bd-medal bd-mystery" viewBox="5 3 170 140" fill="none" aria-hidden="true" focusable="false">
+    <path d="m19 91 14-7 19 11-8 14 10 7-16-2 1 13-10-13 2-9zM161 91l-14-7-19 11 8 14-10 7 16-2-1 13 10-13-2-9z" fill="#3d4641" stroke="#535d56" stroke-width="1.3"/>
+    <path d="m90 8 46 17-1.5 44c-.8 24-16.5 47-44.5 65-28-18-43.7-41-44.5-65L44 25z" fill="#454d48" stroke="#78817a" stroke-width="2"/>
+    <path d="m90 16 38 14-1.4 38c-.8 20-13.2 40-36.6 57-23.4-17-35.8-37-36.6-57L52 30z" fill="#2d3530" stroke="#1f2621" stroke-width="2"/>
+    <path d="m90 21 33 12-1 34c-.9 18-12.2 36.2-32 52-19.8-15.8-31.1-34-32-52l-1-34z" stroke="#58615a" stroke-width="1.1"/>
+    <text x="90" y="89" text-anchor="middle" fill="#a1aaa2" font-family="system-ui, sans-serif" font-weight="800" font-size="59">？</text>
+  </svg>`;
+}
+
+function stage(picture) {
+  return `<div class="bd-stage"><span class="bd-orbit" aria-hidden="true"></span>${picture}</div>`;
+}
+
+function rank(award) {
+  return `<span class="bd-tier" style="--metal:${metals[award.tier][1]}"><i></i>${tierNames[award.tier]}</span>`;
+}
+
+export function renderBadgeSpotlight(practices, ledger = getAwardLedger(practices)) {
+  const keys = awardKeys(ledger);
+  const orderDate = key => ledger[key] === UNKNOWN_AWARD_DATE ? "" : ledger[key];
+  keys.sort((a, b) => orderDate(b).localeCompare(orderDate(a)) || featuredFirst(unpack(a),unpack(b)));
+  const latest = keys[0] ? unpack(keys[0]) : null;
+  const header = latest ? "最近見つけたバッジ" : "シークレットバッジ";
+  const body = latest ? `${rank(latest.award)}<h3>${esc(latest.award.name)}</h3>
+    <p>${esc(latest.month ? monthLabel(latest.month) + " · " : "")}${esc(discoveryDate(ledger[keys[0]]))}</p>`
+    : '<h3>最初のバッジを見つけよう</h3><p>練習を重ねると、勲章の姿が明らかになります。</p>';
   return `<section class="panel bd-spot">
-    <div class="bd-spot-head"><h2>${icon("medal", 19)}${goals.length ? "次のバッジ" : "獲得したバッジ"}</h2><span>${goals.length ? "NEXT BADGE" : "COLLECTION"}</span></div>
-    ${stage(badge, tier, "home")}
-    <div class="bd-spot-body">
-      <div class="bd-tier" style="--metal:${metals[tier.id][1]}"><i></i>${tier.name}</div>
-      <h3>${badge.name}</h3>
-      ${goals.length ? `<div class="bd-progress-line"><span>獲得までの進捗</span><span><strong>${badge.count}</strong> / ${tier.count} 回</span></div>
-        ${meter(progress(badge, tier))}${rule ? `<div class="bd-rate">${rule}</div>` : ""}`
-        : '<p class="bd-rate">すべてのランクを獲得しました。</p>'}
-    </div>
-    <button class="bd-link" type="button" data-action="view-badges">コレクションを見る${icon("arrow", 16)}</button>
+    <div class="bd-spot-head"><h2>${icon("medal",19)}${header}</h2></div>
+    ${stage(latest ? medal(latest.award, "spot") : secretMedal())}
+    <div class="bd-spot-body">${body}</div>
+    <button class="bd-link" type="button" data-action="view-badges">コレクションを見る${icon("arrow",16)}</button>
   </section>`;
 }
 
-function categoryCard(badge, earnedOnly) {
-  const tiers = earnedOnly ? badge.earned : TIERS;
-  const next = badge.nextLevel;
-  return `<article class="panel bd-category">
-    <div class="bd-category-head"><h2>${badge.name}</h2><span>${badge.earned.length}<small> / 4</small></span></div>
-    <div class="bd-stats">達成 ${badge.count} 回 <b>·</b> 達成率 ${badge.rate}%</div>
-    <div class="bd-tier-list">${tiers.map(tier => {
-      const earned = badge.earned.includes(tier);
-      return `<div class="bd-tier-item ${earned ? "bd-earned" : "bd-locked"}" style="--metal:${metals[tier.id][1]}">
-        ${medal(badge.category, tier, "collection")}
-        <div class="bd-medal-name">${tier.name}</div>
-        <div class="bd-earned-state">${earned ? icon("check", 11) + "獲得済み" : "未獲得"}</div>
-      </div>`;
-    }).join("")}</div>
-    ${next ? `<div class="bd-card-progress"><div class="bd-progress-line"><span>次は${next.name}</span><span>${badge.count} / ${next.count} 回</span></div>${meter(progress(badge, next))}</div>` : '<div class="bd-all-earned">全ランク獲得</div>'}
+function currentRecord(award, practices, month) {
+  let applicable = practices;
+  if (award.scope === "skill") applicable = practices.filter(p => p.category === award.symbol);
+  if (award.scope === "monthly") applicable = practices.filter(p => p.date.startsWith(month + "-"));
+  const stats = getStats(applicable, undefined, todayKey());
+  return stats.total ? `現在の記録　${stats.completed} / ${stats.total}件達成（${stats.rate}%）` : "";
+}
+
+function awardCard(award, date, practices, month) {
+  const record = currentRecord(award, practices, month);
+  return `<article class="bd-award">
+    <div class="bd-award-art">${medal(award, "collection")}</div>
+    <div class="bd-award-info">${rank(award)}
+      <h3>${esc(award.name)}</h3>
+      <p>${esc(award.description)}</p>
+      ${record ? `<p class="bd-performance">${record}</p>` : ""}
+      <small>${esc(discoveryDate(date))}</small>
+    </div>
   </article>`;
 }
 
-export function renderBadgeCollection(practices, filter = "all") {
-  const badges = getBadges(practices);
+function secretShelf(count) {
+  if (!count) return "";
+  const preview = Array.from({length: Math.min(3, count)}, secretMedal).join("");
+  const cards = Array.from({length: count}, () => `<div class="bd-undiscovered">${secretMedal()}<span>シークレット</span></div>`).join("");
+  return `<details class="bd-secret-shelf">
+    <summary><span class="bd-stack" aria-hidden="true">${preview}</span><span>シークレット <b>${count}</b> 個</span>${icon("chevron",18)}</summary>
+    <div class="bd-secret-grid">${cards}</div>
+  </details>`;
+}
+
+function collectionGroup(scope, ledger, catalog, earnedOnly, month, currentMonth, practices) {
+  const awards = catalog.filter(award => award.scope === scope);
+  const rows = awards.map(award => ({ award, date: ledger[scope === "monthly" ? award.id + "@" + month : award.id] }));
+  const revealed = rows.filter(row => row.date);
+  const hidden = rows.length - revealed.length;
+  const monthNav = scope === "monthly" ? `<div class="bd-month-nav">
+    <span>${monthLabel(month)}</span>
+    <button type="button" aria-label="前の月のバッジ" data-action="badge-month" data-step="-1">‹</button>
+    <button type="button" aria-label="次の月のバッジ" data-action="badge-month" data-step="1"${month >= currentMonth ? " disabled" : ""}>›</button>
+  </div>` : "";
+  return `<section class="panel bd-group">
+    <div class="bd-group-head"><h2>${scopeNames[scope]}バッジ</h2><span>${revealed.length} / ${awards.length} 種類</span></div>
+    ${monthNav}
+    ${revealed.length ? `<div class="bd-award-grid">${revealed.map(({award, date}) => awardCard(award,date,practices,month)).join("")}</div>` : ""}
+    ${earnedOnly && !revealed.length ? '<p class="bd-group-empty">獲得したバッジはまだありません。</p>' : ""}
+    ${earnedOnly ? "" : secretShelf(hidden)}
+  </section>`;
+}
+
+export function renderBadgeCollection(practices, filter = "all", month = todayKey().slice(0,7)) {
+  const ledger = getAwardLedger(practices);
+  const currentMonth = todayKey().slice(0,7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) month = currentMonth;
+  const found = discoveredTypes(ledger);
+  const catalog = ACHIEVEMENTS.filter(award => !award.legacy || found.has(award.id));
   const earnedOnly = filter === "earned";
-  const count = badges.reduce((sum, badge) => sum + badge.earned.length, 0);
-  const shown = earnedOnly ? badges.filter(badge => badge.earned.length) : badges;
   return `<div class="bd-collection">
-    <div class="panel bd-summary"><div class="bd-summary-icon">${icon("medal", 27)}</div>
-      <div><div class="bd-summary-label">獲得したバッジ</div><div class="bd-summary-value">${count}<small> / ${CATEGORIES.length * TIERS.length} 個</small></div></div>
+    <div class="panel bd-summary"><div class="bd-summary-icon">${icon("medal",27)}</div>
+      <div><div class="bd-summary-label">これまでに発見したバッジ</div>
+        <div class="bd-summary-value">${found.size}<small> / ${catalog.length} 種類</small></div>
+      </div>
     </div>
-    <details class="panel bd-rules"><summary>バッジの獲得条件${icon("chevron", 17)}</summary>
-      <div class="bd-rules-content">${TIERS.map(tier => `<div class="bd-rule" style="--metal:${metals[tier.id][1]}"><span><i></i>${tier.name}</span><span>${tier.count} 回達成${tier.rate ? `・達成率 ${tier.rate}% 以上` : ""}</span></div>`).join("")}
-      <p>カテゴリーごとに判定します。達成率は、今日までの計画と、先に完了した計画から計算します。</p></div>
-    </details>
     <div class="bd-filters" role="group" aria-label="バッジの絞り込み">
       <button type="button" data-action="filter-badges" data-filter="all" aria-pressed="${!earnedOnly}">すべて</button>
       <button type="button" data-action="filter-badges" data-filter="earned" aria-pressed="${earnedOnly}">獲得済み</button>
     </div>
-    ${shown.length ? `<div class="bd-cards">${shown.map(badge => categoryCard(badge, earnedOnly)).join("")}</div>`
-      : `<div class="panel bd-empty">${stage(badges[0], TIERS[0], "empty")}<h2>最初のバッジを獲得しよう</h2><p>自主練を1回完了すると、そのカテゴリーのブロンズバッジがもらえます。</p></div>`}
+    ${["monthly","career","skill"].map(scope => collectionGroup(scope, ledger, catalog, earnedOnly, month, currentMonth, practices)).join("")}
+  </div>`;
+}
+
+export function renderAwardReveal(keys) {
+  const awards = [...new Set(keys)].map(unpack).filter(Boolean).sort(featuredFirst);
+  if (!awards.length) return "";
+  const [first, ...others] = awards;
+  return `<div class="bd-reveal">
+    <button class="bd-reveal-x" type="button" aria-label="閉じる" data-action="close-reveal">×</button>
+    <h2 id="reveal-title">新しいバッジを発見！</h2>
+    ${stage(medal(first.award,"reveal"))}
+    ${rank(first.award)}
+    <h3>${esc(first.award.name)}</h3>
+    <p>${esc(first.award.description)}</p>
+    ${first.month ? `<small>${monthLabel(first.month)}の月間バッジ</small>` : ""}
+    ${others.length ? `<div class="bd-bonus"><strong>一緒に獲得したバッジ</strong><ul>${others.map(({award,month}) => `<li>${esc(award.name)} · ${tierNames[award.tier]}${month ? " · " + monthLabel(month) : ""}</li>`).join("")}</ul></div>` : ""}
+    <button class="bd-reveal-primary" type="button" data-action="reveal-collection">コレクションを見る${icon("arrow",16)}</button>
+    <button class="bd-reveal-back" type="button" data-action="close-reveal">閉じる</button>
   </div>`;
 }

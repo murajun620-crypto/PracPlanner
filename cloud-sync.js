@@ -3,6 +3,7 @@ import { getSyncRecords, mergeSyncRecords } from "./planner.js";
 export const FAMILY_REPO = "murajun620-crypto/PracPlanner-family";
 const repositoryUrl = "https://api.github.com/repos/" + FAMILY_REPO;
 const fileUrl = repositoryUrl + "/contents/family-practice.json";
+const fileVersion = 2;
 const maxAttempts = 4;
 let activeSync;
 
@@ -79,7 +80,9 @@ async function readRemote(token, branch, signal) {
   try {
     if (file.encoding === "base64" && typeof file.content === "string") raw = decodeFile(file.content);
     const data = JSON.parse(raw);
-    if (data.version === 1 && Array.isArray(data.records)) return { sha: file.sha, records: data.records };
+    if ([1, fileVersion].includes(data.version) && Array.isArray(data.records)) {
+      return { sha: file.sha, version: data.version, records: data.records };
+    }
   } catch {
     // Format errors must never be interpreted as a new, empty file.
   }
@@ -93,7 +96,7 @@ async function runSync(token, signal) {
     const remote = await readRemote(token, repo.default_branch, signal);
     if (mergeSyncRecords(remote.records)) changed = true;
     const records = getSyncRecords();
-    if (remote.sha && JSON.stringify(remote.records) === JSON.stringify(records)) return changed;
+    if (remote.version === fileVersion && JSON.stringify(remote.records) === JSON.stringify(records)) return changed;
 
     const destination = await verifyRepository(token, signal);
     if (destination.id !== repo.id || destination.default_branch !== repo.default_branch) {
@@ -101,7 +104,7 @@ async function runSync(token, signal) {
     }
     const body = {
       message: "Sync family practice records",
-      content: encodeFile(JSON.stringify({ version: 1, records })),
+      content: encodeFile(JSON.stringify({ version: fileVersion, records })),
       branch: repo.default_branch,
     };
     if (remote.sha) body.sha = remote.sha;

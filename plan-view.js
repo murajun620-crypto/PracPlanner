@@ -1,8 +1,7 @@
-import { CATEGORIES, getStats, periodRange, todayKey } from "./planner.js";
+import { categoryName, getStats, periodRange, todayKey } from "./planner.js";
 import { esc, icon } from "./ui.js";
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
-const categoryNames = new Map(CATEGORIES.map(({ id, name }) => [id, name]));
 
 function asDate(key) {
   return new Date(key + "T12:00:00");
@@ -53,7 +52,7 @@ function calendarGrid(days, selected, grouped, today) {
 function practiceRow(practice) {
   const title = esc(practice.title);
   const id = esc(practice.id);
-  const category = esc(categoryNames.get(practice.category) ?? "その他");
+  const category = esc(categoryName(practice.category));
   return `<li class="pv-practice${practice.done ? " pv-done" : ""}">
     <button type="button" class="pv-check" data-action="toggle" data-id="${id}"
       aria-pressed="${practice.done}" aria-label="${title}の実施記録">${practice.done ? icon("check", 16) : ""}</button>

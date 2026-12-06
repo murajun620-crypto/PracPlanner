@@ -1,4 +1,8 @@
 const paths = {
+  weight: '<path d="M3 9v6m3-9v12m3-8v4m0-2h6m0-2v4m3-8v12m3-9v6"/>',
+  ladder: '<path d="m4 20 7-16m2 16 7-16M7 14h9M9.5 8h9"/>',
+  court: '<rect x="2.5" y="5" width="19" height="14" rx="1.5"/><path d="M12 5v14M2.5 9h3v6h-3m19-6h-3v6h3"/><circle cx="12" cy="12" r="2.5"/>',
+  rope: '<path d="M5 8v6a7 7 0 0 0 14 0V8M4 5l1 4m15-4-1 4"/>',
   family: '<circle cx="9" cy="8" r="3.3"/><path d="M2.5 20v-2a6.5 6.5 0 0 1 13 0v2M15.5 5.1a3.2 3.2 0 0 1 0 6m2 3.1c2.8.5 4 2.3 4 5.8"/>',
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
   list: '<rect x="4" y="4.5" width="16" height="16" rx="2.5"/><path d="M8 9h.1M11.5 9H16M8 14h.1m3.4 0H16"/>',

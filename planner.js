@@ -1,20 +1,16 @@
-export const CATEGORIES = [
-  { id: "handling", name: "ハンドリング", badgeName: "ハンドリングマスター" },
-  { id: "shooting", name: "シュート", badgeName: "シュートマスター" },
-  { id: "finishing", name: "フィニッシュ", badgeName: "フィニッシュマスター" },
-  { id: "defense", name: "ディフェンス", badgeName: "ディフェンスマスター" },
-  { id: "fitness", name: "フィジカル", badgeName: "フィジカルマスター" },
-  { id: "other", name: "その他", badgeName: "チャレンジマスター" },
-];
+import { SKILLS, SKILL_TIERS, isAwardKey, evaluateAchievements } from "./achievements.js";
 
-export const TIERS = [
-  { id: "bronze", name: "ブロンズ", count: 1, rate: 0 },
-  { id: "silver", name: "シルバー", count: 5, rate: 60 },
-  { id: "gold", name: "ゴールド", count: 15, rate: 75 },
-  { id: "platinum", name: "プラチナ", count: 30, rate: 90 },
-];
+export const CATEGORIES = SKILLS.filter(skill => !skill.legacy);
+export const ALL_CATEGORIES = SKILLS;
+export const TIERS = SKILL_TIERS;
+const categoryNames = new Map(SKILLS.map(skill => [skill.id, skill.name]));
+export const categoryName = id => categoryNames.get(id) ?? "その他";
 
-const PREFIX = "pracplanner.practice.v1.";
+const PREFIX = "pracplanner.practice.v2.";
+const OLD_PREFIX = "pracplanner.practice.v1.";
+// Old rank-only records contain no acquisition date. A known date always
+// wins when another device or a surviving practice history supplies one.
+export const UNKNOWN_AWARD_DATE = "9999-12-31";
 const LEGACY_TIMESTAMP = "1970-01-01T00:00:00.000Z";
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -78,31 +74,57 @@ export function getStats(practices, start, end) {
   return { total, completed, rate: percentage(completed, total), minutes, completedMinutes };
 }
 
-// Each practice has its own storage key, so a save in another tab cannot
-// overwrite unrelated plans. Earned ranks travel with the record that awarded them.
-function readEntries() {
+function readEntries(strict = false) {
   let storage;
   try {
     storage = globalThis.localStorage;
   } catch {
+    if (strict) throw storageError();
     return [];
   }
   if (!storage) return [];
-  const entries = [];
+  const current = new Map();
+  const legacy = [];
+  let incomplete = false;
   for (let index = 0; index < storage.length; index++) {
     const key = storage.key(index);
-    if (!key?.startsWith(PREFIX)) continue;
+    const old = key?.startsWith(OLD_PREFIX);
+    if (!old && !key?.startsWith(PREFIX)) {
+      if (strict && key?.startsWith("pracplanner.practice.v")) throw unsupportedRecord();
+      continue;
+    }
     try {
       const entry = JSON.parse(storage.getItem(key));
-      entries.push(normalizeRecord({
-        ...entry,
-        id: key.slice(PREFIX.length),
-        updatedAt: entry.updatedAt ?? LEGACY_TIMESTAMP,
-        deleted: entry.deleted ?? (entry.practice === null),
-        milestones: entry.milestones ?? {},
-      }));
-    } catch {
-      // A damaged record should not hide other practices.
+      const id = key.slice((old ? OLD_PREFIX : PREFIX).length);
+      if (entry?.id !== undefined && entry.id !== id) throw invalidRecord();
+      const record = normalizeRecord({ ...entry, id });
+      if (old) legacy.push(record);
+      else current.set(id, record);
+    } catch (error) {
+      // Show readable entries, but never sync a partial snapshot or overwrite
+      // a record whose format this build cannot interpret.
+      if (strict) throw error;
+      incomplete = true;
+    }
+  }
+  const merged = new Map(current);
+  let migrate = false;
+  for (const record of legacy) {
+    const existing = current.get(record.id);
+    const result = mergeRecord(existing, record);
+    if (!existing || JSON.stringify(existing) !== JSON.stringify(result)) migrate = true;
+    merged.set(record.id, result);
+  }
+  const entries = [...merged.values()];
+  if (migrate && !incomplete) {
+    // Mirror old records once into v2. A still-open v1 tab cannot erase the
+    // new ledger. A later write by that tab is reconciled on the next read.
+    const originals = serialized(current.values());
+    attachAwards(entries, mergeAwards([evaluated([...current.values()]), evaluated(legacy), evaluated(entries)]));
+    try {
+      persistChanges(entries, originals);
+    } catch (error) {
+      if (strict) throw error;
     }
   }
   return entries;
@@ -110,7 +132,7 @@ function readEntries() {
 
 function orderedMilestones(a, b = {}) {
   const merged = {};
-  for (const { id } of CATEGORIES) {
+  for (const { id } of ALL_CATEGORIES) {
     const highest = Math.max(a[id] ?? -1, b[id] ?? -1);
     if (highest >= 0) merged[id] = highest;
   }
@@ -121,25 +143,57 @@ function invalidRecord() {
   return new Error("同期データの形式を確認できませんでした。");
 }
 
-function normalizeRecord(record) {
-  if (!record || !validId(record.id) || typeof record.deleted !== "boolean" ||
-      typeof record.updatedAt !== "string" || record.updatedAt.length !== 24) throw invalidRecord();
-  const timestamp = new Date(record.updatedAt);
-  if (!Number.isFinite(timestamp.getTime()) || timestamp.toISOString() !== record.updatedAt) throw invalidRecord();
-  const milestones = record.milestones;
-  if (!milestones || typeof milestones !== "object" || Array.isArray(milestones)) throw invalidRecord();
-  for (const [category, rank] of Object.entries(milestones)) {
-    if (!CATEGORIES.some(item => item.id === category) || !Number.isInteger(rank) || rank < -1 || rank >= TIERS.length) {
-      throw invalidRecord();
+function unsupportedRecord() {
+  return new Error("新しい形式の練習記録があります。アプリを再読み込みしてから同期してください。");
+}
+
+function checkFields(object, allowed) {
+  if (!object || typeof object !== "object" || Array.isArray(object)) throw invalidRecord();
+  if (Object.keys(object).some(key => !allowed.includes(key))) throw unsupportedRecord();
+}
+
+function mergeAwards(ledgers) {
+  const merged = {};
+  for (const ledger of ledgers) {
+    for (const [key, date] of Object.entries(ledger)) {
+      if (!Object.hasOwn(merged, key) || date < merged[key]) merged[key] = date;
     }
   }
-  const p = record.practice;
+  return Object.fromEntries(Object.keys(merged).sort().map(key => [key, merged[key]]));
+}
+
+function normalizeRecord(record) {
+  checkFields(record, ["id", "updatedAt", "deleted", "practice", "milestones", "awards"]);
+  const { id, practice: p } = record;
+  const legacy = !Object.hasOwn(record, "updatedAt") && !Object.hasOwn(record, "deleted") && !Object.hasOwn(record, "awards");
+  const updatedAt = legacy ? LEGACY_TIMESTAMP : record.updatedAt;
+  const deleted = legacy ? p === null : record.deleted;
+  if (!validId(id) || typeof deleted !== "boolean" || typeof updatedAt !== "string" || updatedAt.length !== 24) throw invalidRecord();
+  const timestamp = new Date(updatedAt);
+  if (!Number.isFinite(timestamp.getTime()) || timestamp.toISOString() !== updatedAt) throw invalidRecord();
+  const milestones = Object.hasOwn(record, "milestones") ? record.milestones : {};
+  if (!milestones || typeof milestones !== "object" || Array.isArray(milestones)) throw invalidRecord();
+  const legacyAwards = {};
+  for (const [category, rank] of Object.entries(milestones)) {
+    if (!categoryNames.has(category) || !Number.isInteger(rank) || rank < -1 || rank >= TIERS.length) {
+      throw invalidRecord();
+    }
+    for (const tier of TIERS.slice(0, rank + 1)) legacyAwards[category + "." + tier.id] = UNKNOWN_AWARD_DATE;
+  }
+  const persisted = Object.hasOwn(record, "awards") ? record.awards : {};
+  if (!persisted || typeof persisted !== "object" || Array.isArray(persisted)) throw invalidRecord();
+  for (const [key, date] of Object.entries(persisted)) {
+    if (!isAwardKey(key)) throw unsupportedRecord();
+    localDate(date);
+    if (key.includes("@") && date.slice(0, 7) !== key.split("@")[1]) throw invalidRecord();
+  }
   let practice = null;
-  if (record.deleted) {
+  if (deleted) {
     if (p !== null) throw invalidRecord();
   } else {
-    if (!p || p.id !== record.id || typeof p.title !== "string" || !p.title.trim() ||
-        !CATEGORIES.some(item => item.id === p.category) ||
+    checkFields(p, ["id", "date", "time", "title", "category", "minutes", "done"]);
+    if (p.id !== id || typeof p.title !== "string" || !p.title.trim() ||
+        !categoryNames.has(p.category) ||
         typeof p.time !== "string" || (p.time && !TIME_PATTERN.test(p.time)) ||
         !Number.isInteger(p.minutes) || p.minutes < 1 || p.minutes > 1440 || typeof p.done !== "boolean") {
       throw invalidRecord();
@@ -147,11 +201,11 @@ function normalizeRecord(record) {
     localDate(p.date);
     practice = { id: p.id, date: p.date, time: p.time, title: p.title.trim(), category: p.category, minutes: p.minutes, done: p.done };
   }
-  return { id: record.id, updatedAt: record.updatedAt, deleted: record.deleted, practice, milestones: orderedMilestones(milestones) };
+  return { id, updatedAt, deleted, practice, milestones: orderedMilestones(milestones), awards: mergeAwards([legacyAwards, persisted]) };
 }
 
 export function getSyncRecords() {
-  return readEntries().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return readEntries(true).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 function mergeRecord(a, b) {
@@ -162,30 +216,33 @@ function mergeRecord(a, b) {
   if (a.deleted !== b.deleted) winner = a.deleted ? a : b;
   else if (a.updatedAt !== b.updatedAt) winner = a.updatedAt > b.updatedAt ? a : b;
   else winner = JSON.stringify(a.practice) > JSON.stringify(b.practice) ? a : b;
-  return { ...winner, milestones: orderedMilestones(a.milestones, b.milestones) };
+  return { ...winner, milestones: orderedMilestones(a.milestones, b.milestones), awards: mergeAwards([a.awards, b.awards]) };
 }
 
-export function mergeSyncRecords(records) {
-  if (!Array.isArray(records)) throw invalidRecord();
-  const local = getSyncRecords();
-  const originals = new Map(local.map(record => [record.id, JSON.stringify(record)]));
-  const merged = new Map(local.map(record => [record.id, record]));
-  // Validate the entire incoming snapshot before writing its first record.
-  for (const record of records.map(normalizeRecord)) {
-    merged.set(record.id, mergeRecord(merged.get(record.id), record));
-  }
-  const entries = [...merged.values()];
-  const ranks = storedRanks(entries);
-  const practices = entries.flatMap(entry => entry.practice ? [entry.practice] : []);
-  // Two partial histories can qualify together for a rank that neither copy held.
-  for (const badge of badgeProgress(practices, ranks, todayKey())) {
-    const rank = badge.earned.length - 1;
-    if (rank <= (ranks[badge.category] ?? -1)) continue;
-    const eligible = entries.filter(entry => entry.practice?.done && entry.practice.category === badge.category);
-    const anchor = eligible.reduce((a, b) => a.id < b.id ? a : b);
-    anchor.milestones = orderedMilestones(anchor.milestones, { [badge.category]: rank });
-  }
+function storedAwards(entries) {
+  return mergeAwards(entries.map(entry => entry.awards));
+}
 
+function evaluated(entries) {
+  return evaluateAchievements(entries.flatMap(entry => entry.practice ? [entry.practice] : []), todayKey());
+}
+
+function attachAwards(entries, earned, anchorId) {
+  if (!entries.length) return;
+  const saved = storedAwards(entries);
+  const additions = Object.fromEntries(Object.entries(earned).filter(([key, date]) => !Object.hasOwn(saved, key) || date < saved[key]));
+  if (!Object.keys(additions).length) return;
+  // Local edits are atomic with the awards they cause. After merging devices
+  // the lowest ID provides a deterministic home for newly qualified awards.
+  const anchor = anchorId ? entries.find(entry => entry.id === anchorId) : entries.reduce((a, b) => a.id < b.id ? a : b);
+  anchor.awards = mergeAwards([anchor.awards, additions]);
+}
+
+function serialized(entries) {
+  return new Map(Array.from(entries, entry => [entry.id, JSON.stringify(entry)]));
+}
+
+function persistChanges(entries, originals) {
   const previous = [];
   try {
     for (const entry of entries) {
@@ -206,6 +263,23 @@ export function mergeSyncRecords(records) {
   return previous.length > 0;
 }
 
+export function mergeSyncRecords(records) {
+  if (!Array.isArray(records)) throw invalidRecord();
+  const remote = new Map();
+  for (const record of records.map(normalizeRecord)) {
+    remote.set(record.id, mergeRecord(remote.get(record.id), record));
+  }
+  const local = getSyncRecords();
+  const originals = serialized(local);
+  const merged = new Map(local.map(record => [record.id, record]));
+  for (const record of remote.values()) merged.set(record.id, mergeRecord(merged.get(record.id), record));
+  const entries = [...merged.values()];
+  // Independently preserve each prior history before applying edits/deletions,
+  // then qualify any achievements reached only by the combined histories.
+  attachAwards(entries, mergeAwards([evaluated(local), evaluated([...remote.values()]), evaluated(entries)]));
+  return persistChanges(entries, originals);
+}
+
 export function getPractices() {
   const practices = readEntries().flatMap(entry => entry.practice ? [entry.practice] : []);
   return practices.sort((a, b) =>
@@ -215,34 +289,8 @@ export function getPractices() {
   );
 }
 
-function storedRanks(entries) {
-  const ranks = {};
-  for (const entry of entries) {
-    for (const [category, rank] of Object.entries(entry.milestones || {})) {
-      ranks[category] = Math.max(ranks[category] ?? -1, rank);
-    }
-  }
-  return ranks;
-}
-
-function badgeProgress(practices, ranks, asOf) {
-  return CATEGORIES.map(({ id: category, badgeName: name }) => {
-    // Tomorrow's uncompleted plans have no bearing on a badge earned today.
-    const eligible = practices.filter(p => p.category === category && (p.date <= asOf || p.done));
-    const { completed: count, total, rate } = getStats(eligible);
-    const qualified = TIERS.filter(tier => count >= tier.count && 100 * count >= tier.rate * total);
-    const rank = Math.max(ranks[category] ?? -1, qualified.length - 1);
-    return {
-      category, name, count, total, rate,
-      level: TIERS[rank] ?? null,
-      nextLevel: TIERS[rank + 1] ?? null,
-      earned: TIERS.slice(0, rank + 1),
-    };
-  });
-}
-
-export function getBadges(practices = getPractices(), asOf = todayKey()) {
-  return badgeProgress(practices, storedRanks(readEntries()), asOf);
+export function getAwardLedger(practices = getPractices(), asOf = todayKey()) {
+  return mergeAwards([storedAwards(readEntries()), evaluateAchievements(practices, asOf)]);
 }
 
 function storageError() {
@@ -251,18 +299,13 @@ function storageError() {
 
 function writeChange(id, practice, entries) {
   const previous = entries.find(entry => entry.id === id);
-  const milestones = { ...previous?.milestones };
-  const practices = entries.flatMap(entry => entry.id !== id && entry.practice ? [entry.practice] : []);
-  if (practice) practices.push(practice);
-
-  const ranks = storedRanks(entries);
-  for (const badge of badgeProgress(practices, ranks, todayKey())) {
-    const rank = badge.earned.length - 1;
-    if (rank > (ranks[badge.category] ?? -1)) milestones[badge.category] = rank;
-  }
-
   const nextTime = Math.max(Date.now(), Date.parse(previous?.updatedAt ?? LEGACY_TIMESTAMP) + 1);
-  const record = { id, updatedAt: new Date(nextTime).toISOString(), deleted: !practice, practice, milestones: orderedMilestones(milestones) };
+  const record = {
+    id, updatedAt: new Date(nextTime).toISOString(), deleted: !practice, practice,
+    milestones: previous?.milestones ?? {}, awards: previous?.awards ?? {},
+  };
+  const after = entries.filter(entry => entry.id !== id).concat(record);
+  attachAwards(after, mergeAwards([evaluated(entries), evaluated(after)]), id);
   try {
     globalThis.localStorage.setItem(PREFIX + id, JSON.stringify(record));
   } catch {
@@ -273,13 +316,13 @@ function writeChange(id, practice, entries) {
 }
 
 export function savePractice(input) {
-  const entries = readEntries();
+  const entries = readEntries(true);
   const previous = entries.find(entry => entry.id === input.id);
   if (previous?.deleted) throw new Error("この練習はすでに削除されています。");
   const data = { ...previous?.practice, ...input };
   const title = typeof data.title === "string" ? data.title.trim() : "";
   if (!title) throw new Error("練習メニュー名を入力してください。");
-  if (!CATEGORIES.some(category => category.id === data.category)) {
+  if (!categoryNames.has(data.category) || (!CATEGORIES.some(category => category.id === data.category) && data.category !== previous?.practice?.category)) {
     throw new Error("カテゴリーを選択してください。");
   }
   localDate(data.date);
@@ -299,13 +342,13 @@ export function savePractice(input) {
 }
 
 export function togglePractice(id) {
-  const entries = readEntries();
+  const entries = readEntries(true);
   const practice = entries.find(entry => entry.id === id)?.practice;
   if (!practice) throw new Error("この練習はすでに削除されています。");
   return writeChange(id, { ...practice, done: !practice.done }, entries);
 }
 
 export function deletePractice(id) {
-  const entries = readEntries();
+  const entries = readEntries(true);
   if (entries.some(entry => entry.id === id && entry.practice)) writeChange(id, null, entries);
 }

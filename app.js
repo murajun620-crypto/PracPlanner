@@ -1,5 +1,5 @@
-import { CATEGORIES, todayKey, periodRange, getPractices, savePractice, togglePractice, deletePractice, getStats, getBadges } from "./planner.js";
-import { renderBadgeSpotlight, renderBadgeCollection } from "./badges.js";
+import { CATEGORIES, categoryName, todayKey, periodRange, getPractices, savePractice, togglePractice, deletePractice, getStats, getAwardLedger } from "./planner.js";
+import { countAwardTypes, renderAwardReveal, renderBadgeSpotlight, renderBadgeCollection } from "./badges.js";
 import { renderPlanView } from "./plan-view.js";
 import { mountCalendar } from "./calendar.js";
 import { icon, esc } from "./ui.js";
@@ -13,17 +13,26 @@ const routes = {
   sharing: { title: "家族で共有", label: "家族で共有", en: "FAMILY SHARING", icon: "family" }
 };
 const exercises = [
-  { category: "handling", title: "ドリブルハンドリング", minutes: 10, icon: "ball" },
+  { category: "dribble", title: "左右のクロスオーバー", minutes: 10, icon: "ball" },
+  { category: "handling", title: "ボールハンドリング", minutes: 10, icon: "activity" },
   { category: "shooting", title: "フリースロー練習", minutes: 15, icon: "target" },
-  { category: "fitness", title: "フットワーク", minutes: 10, icon: "bolt" }
+  { category: "strength-upper", title: "上半身トレーニング", minutes: 10, icon: "weight" },
+  { category: "strength-lower", title: "下半身トレーニング", minutes: 10, icon: "weight" },
+  { category: "running", title: "ランニング", minutes: 20, icon: "timer" },
+  { category: "ladder", title: "ラダーステップ", minutes: 10, icon: "ladder" },
+  { category: "tipoff", title: "TipOff コート練習", minutes: 60, icon: "court" },
+  { category: "rope", title: "縄跳び", minutes: 5, icon: "rope" }
 ];
-const state = { date: todayKey(), mode: "week", badgeFilter: "all" };
+const state = {
+  date: todayKey(), mode: "week", homeMode: "week",
+  badgeFilter: "all", badgeMonth: todayKey().slice(0, 7)
+};
 const editor = document.querySelector("#editor");
+const reveal = document.querySelector("#award-reveal");
 const page = document.querySelector("#page");
 const dow = ["日","月","火","水","木","金","土"];
 const parse = key => new Date(key + "T12:00:00");
 const route = () => Object.hasOwn(routes, location.hash.slice(1)) ? location.hash.slice(1) : "home";
-const cat = id => CATEGORIES.find(x => x.id === id)?.name || "その他";
 function offset(key, days) {
   const date = parse(key);
   date.setDate(date.getDate() + days);
@@ -38,6 +47,7 @@ function shortDate(key) {
   return (date.getMonth()+1) + "/" + date.getDate();
 }
 function periodName(mode) {
+  if (mode === "all") return "通期";
   const current = periodRange(todayKey(), mode).start === periodRange(state.date, mode).start;
   return mode === "week" ? (current ? "今週" : "選択週") : (current ? "今月" : "選択月");
 }
@@ -66,30 +76,39 @@ function header(section) {
     ${section !== "sharing" ? `<button class="primary-button" data-action="add">${icon("plus",18)} 練習を追加</button>` : ""}</div></header>`;
 }
 function segment() {
-  return `<div class="segmented" aria-label="集計期間">${[["week","週間"],["month","月間"]].map(([id,label]) =>
-    `<button data-action="period" data-mode="${id}" aria-pressed="${state.mode === id}" class="${state.mode === id ? "active" : ""}">${label}</button>`).join("")}</div>`;
+  return `<div class="segmented" role="group" aria-label="集計期間">${[["week","週間"],["month","月間"],["all","通期"]].map(([id,label]) =>
+    `<button data-action="period" data-mode="${id}" aria-pressed="${state.homeMode === id}">${label}</button>`).join("")}</div>`;
 }
 function homeHero(stats, range) {
+  const mode = state.homeMode;
+  const unit = mode === "week" ? "週" : "月";
+  const periodLabel = mode === "week" ? `${shortDate(range.start)} – ${shortDate(range.end)}` :
+    mode === "month" ? `${range.start.slice(0,4)}年${parse(range.start).getMonth()+1}月` : "今日までの全計画";
+  const pager = mode === "all" ? periodLabel : `
+    <button data-action="shift-home" data-step="-1" aria-label="前の${unit}の成績">${icon("chevron-left",14)}</button>
+    <span>${periodLabel}</span>
+    <button data-action="shift-home" data-step="1" aria-label="次の${unit}の成績">${icon("chevron-right",14)}</button>`;
   return `<section class="hero" aria-label="達成率"><div class="hero-inner">
     <div class="hero-meta"><span class="live-dot"></span> PERFORMANCE <span class="meta-line"></span></div>
-    <h2>${periodName(state.mode)}の達成率</h2><div class="hero-rate">${stats.rate}<span>%</span></div>
+    <h2>${periodName(mode)}の達成率</h2><div class="hero-rate">${stats.rate}<span>%</span></div>
     <div class="hero-bar"><i style="width:${stats.rate}%"></i></div>
-    <div class="hero-caption"><span><strong>${stats.completed}</strong> / ${stats.total} メニュー完了</span><span>${shortDate(range.start)} – ${shortDate(range.end)}</span></div>
+    <div class="hero-caption"><span><strong>${stats.completed}</strong> / ${stats.total} メニュー完了</span><span class="hero-range">${pager}</span></div>
   </div></section>`;
 }
-function tiles(stats, badges) {
-  const totalBadges = badges.reduce((sum, b) => sum + b.earned.length, 0);
+function tiles(stats, totalBadges) {
   const tile = (sym, cls, label, val, unit) => `<div class="metric ${cls}"><span class="metric-icon">${icon(sym,22)}</span><div><div class="metric-label">${label}</div><div class="metric-value">${val}<small>${unit}</small></div></div></div>`;
   return `<div class="metrics">${tile("clipboard","lime","完了した練習",stats.completed,"回")}${tile("timer","orange","実施した時間",stats.completedMinutes,"分")}${tile("award","purple","獲得バッジ",totalBadges,"個")}</div>`;
 }
 function row(p) {
   return `<div class="practice-row ${p.done ? "is-done" : ""}"><button data-action="toggle" data-id="${esc(p.id)}" class="check-button" aria-label="${esc(p.title)}を${p.done ? "未完了" : "完了"}にする" aria-pressed="${p.done}">${p.done ? icon("check",15) : ""}</button>
-    <div class="row-info"><strong>${esc(p.title)}</strong><small>${esc(cat(p.category))}<span>·</span>${p.time ? esc(p.time)+" · " : ""}${p.minutes}分</small></div>
+    <div class="row-info"><strong>${esc(p.title)}</strong><small>${esc(categoryName(p.category))}<span>·</span>${p.time ? esc(p.time)+" · " : ""}${p.minutes}分</small></div>
     <button class="icon-button" data-action="edit" data-id="${esc(p.id)}" aria-label="${esc(p.title)}を編集">${icon("edit",16)}</button></div>`;
 }
 function homePlan(plans) {
   const start = periodRange(state.date,"week").start;
   const dayPlans = plans.filter(p=>p.date === state.date);
+  const quickRows = exercises.map((exercise, index) =>
+    `<button class="quick-row" data-action="template" data-index="${index}"><span class="quick-icon q-${index % 3}">${icon(exercise.icon,19)}</span><span class="row-info"><strong>${exercise.title}</strong><small>${categoryName(exercise.category)}<span>·</span>${exercise.minutes}分</small></span><span class="quick-plus">${icon("plus",15)}</span></button>`);
   const weekButtons = Array.from({length:7},(_,i)=>{
     const key = offset(start,i);
     const d = parse(key);
@@ -106,7 +125,8 @@ function homePlan(plans) {
     <div class="day-heading"><h3>${state.date === todayKey() ? "今日" : labelDate(state.date)}のメニュー</h3><span>${dayPlans.length} 件</span></div>
     ${dayPlans.length ? dayPlans.map(row).join("") : `<button class="empty-add" data-action="add">${icon("plus",16)} この日に練習を追加</button>`}
     <div class="quick-title">クイック追加</div>
-    <div class="quick-list">${exercises.map((ex,i)=>`<button class="quick-row" data-action="template" data-index="${i}"><span class="quick-icon q-${i}">${icon(ex.icon,19)}</span><span class="row-info"><strong>${ex.title}</strong><small>${cat(ex.category)}<span>·</span>${ex.minutes}分</small></span><span class="quick-plus">${icon("plus",15)}</span></button>`).join("")}</div>
+    <div class="quick-list">${quickRows.slice(0,3).join("")}</div>
+    <details class="quick-more"><summary>ほかの6種目${icon("chevron-right",14)}</summary>${quickRows.slice(3).join("")}</details>
     </section>`;
 }
 function render() {
@@ -116,13 +136,14 @@ function render() {
   nav();
   let content = "";
   if (section === "home") {
-    const range = periodRange(state.date,state.mode);
+    const range = state.homeMode === "all" ? {end:todayKey()} : periodRange(state.date,state.homeMode);
     const stats = getStats(plans,range.start,range.end);
+    const ledger = getAwardLedger(plans);
     content = `<div class="section-line"><h2>${icon("activity",18)} パフォーマンス</h2>${segment()}</div>
-    ${homeHero(stats,range)}${tiles(stats,getBadges(plans))}
-    <div class="dashboard-grid">${homePlan(plans)}${renderBadgeSpotlight(plans)}</div>`;
+    ${homeHero(stats,range)}${tiles(stats,countAwardTypes(ledger))}
+    <div class="dashboard-grid">${homePlan(plans)}${renderBadgeSpotlight(plans,ledger)}</div>`;
   } else if (section === "plan") content = renderPlanView(plans,state);
-  else if (section === "badges") content = renderBadgeCollection(plans,state.badgeFilter);
+  else if (section === "badges") content = renderBadgeCollection(plans,state.badgeFilter,state.badgeMonth);
   else content = '<div id="mounted"></div>';
   page.innerHTML = header(section) + content;
   if (section === "calendar") mountCalendar(document.querySelector("#mounted"),{
@@ -130,21 +151,29 @@ function render() {
   });
   if (section === "sharing") renderSharing(document.querySelector("#mounted"));
 }
-function shiftPeriod(direction) {
-  if (state.mode === "week") state.date = offset(state.date,direction*7);
-  else {
-    const d = parse(state.date);
-    const end = new Date(d.getFullYear(),d.getMonth()+direction+1,0,12);
-    end.setDate(Math.min(d.getDate(),end.getDate()));
-    state.date = todayKey(end);
-  }
+function shiftMonth(key, direction) {
+  const d = parse(key);
+  const end = new Date(d.getFullYear(),d.getMonth()+direction+1,0,12);
+  end.setDate(Math.min(d.getDate(),end.getDate()));
+  return todayKey(end);
+}
+function showNewAwards(before, fallback) {
+  const after = getAwardLedger();
+  const keys = Object.keys(after).filter(key => !Object.hasOwn(before, key));
+  if (!keys.length) return notify(fallback);
+  reveal.innerHTML = renderAwardReveal(keys);
+  reveal.showModal();
 }
 function openEditor(p = {}) {
   const existing = Boolean(p.id);
+  const choices = [...CATEGORIES];
+  if (existing && !choices.some(c => c.id === p.category)) {
+    choices.push({id:p.category, name:categoryName(p.category)});
+  }
   editor.innerHTML = `<form id="practice-form"><div class="dialog-head"><div><div class="card-label"><span></span> PRACTICE PLAN</div><h2 id="editor-title">${existing ? "練習を編集" : "練習を追加"}</h2></div>
     <button type="button" class="icon-button" data-action="close" aria-label="閉じる">${icon("close")}</button></div>
-    <label>練習メニュー名<input name="title" value="${esc(p.title)}" maxlength="100" required placeholder="例：ドリブルハンドリング" autofocus></label>
-    <label>カテゴリー<select name="category">${CATEGORIES.map(c=>`<option value="${c.id}" ${c.id === p.category ? "selected" : ""}>${c.name}</option>`).join("")}</select></label>
+    <label>練習種目<select name="category">${choices.map(c=>`<option value="${esc(c.id)}" ${c.id === p.category ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+    <label>メニュー名 <small>任意</small><input name="title" value="${esc(p.title)}" maxlength="100" placeholder="空欄の場合は種目名で記録"></label>
     <label>日付<input type="date" name="date" value="${esc(p.date || state.date)}" required></label>
     <div class="field-grid"><label>開始時刻 <small>任意</small><input type="time" name="time" value="${esc(p.time)}"></label><label>練習時間（分）<input type="number" inputmode="numeric" name="minutes" min="1" max="1440" step="1" value="${esc(p.minutes ?? 10)}" required></label></div>
     <p class="form-error" role="alert"></p>
@@ -157,12 +186,14 @@ function openEditor(p = {}) {
     const fields = Object.fromEntries(new FormData(e.target));
     try {
       if (existing && !getPractices().some(item=>item.id === p.id)) throw new Error("ほかの端末で削除された練習です。");
+      if (!fields.title.trim()) fields.title = categoryName(fields.category);
+      const before = getAwardLedger();
       savePractice({...fields,...(existing ? {id:p.id} : {})});
       state.date = fields.date;
       editor.close();
       render();
-      notify(existing ? "練習プランを更新しました" : "練習を計画に追加しました");
       syncAfterEdit();
+      showNewAwards(before, existing ? "練習プランを更新しました" : "練習を計画に追加しました");
     } catch (error) { editor.querySelector(".form-error").textContent = error.message; }
   });
 }
@@ -179,25 +210,41 @@ document.addEventListener("click", e=>{
     }
     if (action === "template") return openEditor({...exercises[Number(index)],date:state.date});
     if (action === "close") return editor.close();
+    if (action === "close-reveal") return reveal.close();
+    if (action === "reveal-collection") { reveal.close(); location.hash = "badges"; return; }
     if (action === "ask-delete" || action === "cancel-delete") {
       editor.querySelector(".delete-confirm").hidden = action === "cancel-delete";
       if (action === "ask-delete") editor.querySelector('[data-action="cancel-delete"]').focus();
       return;
     }
     if (action === "delete") {
-      deletePractice(id); editor.close(); notify("練習を削除しました"); syncAfterEdit();
-    } else if (action === "toggle") {
-      const before = getBadges().map(b=>b.earned.length);
-      const updated = togglePractice(id);
-      const earned = getBadges().find((b,i)=>b.earned.length > before[i]);
-      notify(earned ? `${earned.name}・${earned.level.name}を獲得！` : updated.done ? "練習を完了しました" : "未完了に戻しました");
+      const before = getAwardLedger();
+      deletePractice(id);
+      editor.close();
       syncAfterEdit();
+      render();
+      showNewAwards(before, "練習を削除しました");
+      return;
+    } else if (action === "toggle") {
+      const before = getAwardLedger();
+      const updated = togglePractice(id);
+      syncAfterEdit();
+      render();
+      showNewAwards(before, updated.done ? "練習を完了しました" : "未完了に戻しました");
+      return;
     } else if (action === "view-badges") { location.hash = "badges"; return; }
     else if (action === "filter-badges") state.badgeFilter = filter;
+    else if (action === "badge-month") state.badgeMonth = shiftMonth(state.badgeMonth + "-01", Number(step)).slice(0,7);
     else if (action === "pick-date") state.date = date;
-    else if (action === "period") state.mode = mode;
+    else if (action === "period") {
+      if (route() === "home") state.homeMode = mode;
+      else state.mode = mode;
+    }
     else if (action === "today") state.date = todayKey();
-    else if (action === "shift-period") shiftPeriod(Number(step));
+    else if (action === "shift-period" || action === "shift-home") {
+      const activeMode = action === "shift-home" ? state.homeMode : state.mode;
+      state.date = activeMode === "week" ? offset(state.date,Number(step)*7) : shiftMonth(state.date, Number(step));
+    }
     else if (action === "week-step") state.date = offset(state.date,Number(step)*7);
     else return;
     render();
@@ -210,6 +257,7 @@ editor.addEventListener("click", e=>{
 });
 window.addEventListener("hashchange",()=>{
   if(editor.open) editor.close();
+  if(reveal.open) reveal.close();
   render(); window.scrollTo(0,0);
   document.querySelector("#main").focus({preventScroll:true});
 });

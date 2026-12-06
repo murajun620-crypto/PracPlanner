@@ -1,4 +1,4 @@
-import { CATEGORIES, todayKey } from "./planner.js";
+import { categoryName, todayKey } from "./planner.js";
 
 const SOURCE_KEY = "pracplanner.team-calendars.v1";
 const TEAM_NAMES = ["部活", "クラブチーム"];
@@ -12,7 +12,7 @@ function asLocalDate(key) {
 }
 
 function eventDescription(plan) {
-  const name = CATEGORIES.find((item) => item.id === plan.category)?.name ?? "自主練";
+  const name = categoryName(plan.category);
   return `${name} · ${plan.minutes}分`;
 }
 

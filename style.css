@@ -428,10 +428,25 @@ main {
   color: #e0ebd7;
 }
 
-.hero-caption>span:last-child {
+.hero-range {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
   font-family: Arial,sans-serif;
   font-variant-numeric: tabular-nums;
-  letter-spacing: .6px;
+}
+
+.hero-range button {
+  display: grid;
+  place-content: center;
+  background: transparent;
+  color: inherit;
+  width: 28px;
+  height: 30px;
+}
+
+.hero-range button:hover {
+  color: var(--accent);
 }
 
 .metrics {
@@ -688,6 +703,27 @@ main {
 
 .quick-list {
   display: grid;
+}
+
+.quick-more summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 38px;
+  margin-top: 5px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.quick-more summary::-webkit-details-marker {
+  display: none;
+}
+
+.quick-more[open] summary svg {
+  transform: rotate(90deg);
 }
 
 .quick-row,.practice-row {
@@ -1223,8 +1259,8 @@ select {
     flex-wrap: wrap;
     gap: 1px 8px;
   }
-  .hero-caption>span:last-child {
-    font-size: 8px;
+  .hero-range {
+    font-size: 10px;
   }
   .section-line h2 {
     font-size: 13px;
@@ -1289,9 +1325,6 @@ select {
   .head-tools .primary-button {
     font-size: 11px;
     padding: 7px;
-  }
-  .hero-caption>span:last-child {
-    display: none;
   }
 }
 
