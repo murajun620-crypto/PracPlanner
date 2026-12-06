@@ -34,6 +34,8 @@ py -m http.server 8000 --bind 127.0.0.1
 
 「カレンダー」→「カレンダーを連携」で、部活・クラブチームのカレンダーIDまたは共有URLを登録します。片方だけでも使えます。登録済みのIDは引き継がれます。読み取り方法はGoogle側の共有設定に合わせて選んでください。
 
+Googleの元の予定表には、そのブラウザーでGoogleにログインして見える予定が表示されます。部員や家族だけに共有されている場合は、アプリの「非公開カレンダーを接続」から設定を開けます。登録済みのIDをそのまま使い、アプリにも予定の閲覧を許可してください。
+
 - **公開カレンダー**。Google CloudでプロジェクトのGoogle Calendar APIを有効にし、APIキーを作成します。キーの「アプリケーションの制限」は「ウェブサイト」で `https://murajun620-crypto.github.io/*` を許可し、「APIの制限」はGoogle Calendar APIに限定します。アプリで「公開カレンダーを読む」を選び、キーを入力して保存します。[Google Cloudの認証情報](https://console.cloud.google.com/apis/credentials) · [ウェブサイト用キーの制限](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys)
 - **特定のアカウントに共有されたカレンダー**。Google CloudでGoogle Calendar APIを有効にし、Google Auth Platformの同意画面を設定します。「ウェブ アプリケーション」のOAuthクライアントを作成し、承認済みのJavaScript生成元に `https://murajun620-crypto.github.io` を指定します。テスト公開の場合は利用するGoogleアカウントをテストユーザーに登録します。アプリで「Googleにログインして読む」を選び、クライアントIDを保存し、「Googleに接続」を押します。Googleの同意画面で予定の閲覧を許可してください。接続が期限切れになったら、もう一度「Googleに接続」を押します。[Googleの初期設定手順](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid) · [カレンダーの閲覧権限](https://developers.google.com/workspace/calendar/api/auth)
 

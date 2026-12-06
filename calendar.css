@@ -70,6 +70,11 @@
 .pp-cal .pp-cal-form [hidden] { display: none; }
 .pp-cal .pp-cal-form small { margin: 0; font-weight: 500; }
 .pp-cal .pp-cal-form .pp-cal-btn { justify-self: start; }
+.team-setup-guide { margin-top: 8px; color: var(--cal-muted); font-size: 12px; line-height: 1.7; }
+.pp-cal .team-setup-guide summary { list-style: disclosure-closed; cursor: pointer; color: var(--cal-accent); }
+.pp-cal .team-setup-guide[open] summary { list-style: disclosure-open; }
+.team-setup-guide ol { padding-inline-start: 20px; }
+.team-setup-guide code { color: var(--cal-text); overflow-wrap: anywhere; }
 .team-original { margin: 9px 0 0; font-size: 12px; color: var(--cal-muted); }
 .team-original summary { cursor: pointer; padding: 6px 0; }
 .team-original iframe { display: block; margin: 5px 0; width: 100%; height: min(65vh, 500px); border: 0; border-radius: 8px; background: white; }

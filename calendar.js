@@ -47,7 +47,8 @@ function loadSettings() {
   const ids = config?.ids ?? oldIds;
   return {
     ids: teamNames.map((_, i) => validId(ids?.[i]) ? ids[i] : ""),
-    method: config?.method === "login" || (!config && !calendarDefaults.apiKey && calendarDefaults.clientId) ? "login" : "public",
+    method: config?.method === "public" || config?.method === "login"
+      ? config.method : calendarDefaults.apiKey ? "public" : "login",
     apiKey: typeof config?.apiKey === "string" ? config.apiKey : "",
     clientId: typeof config?.clientId === "string" ? config.clientId : ""
   };
@@ -90,11 +91,17 @@ function renderSettings(panel, config, save) {
     <form class="pp-cal-form">
       <p class="pp-cal-muted">Googleカレンダーの「設定と共有」→「カレンダーの統合」でIDを確認できます。</p>
       ${teamNames.map((name,i)=>`<label>${name}のカレンダーID<input name="source${i}" value="${esc(config.ids[i])}" placeholder="カレンダーID または 共有URL" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join("")}
-      <label>予定の読み取り方法<select name="method"><option value="public">公開カレンダーを読む</option><option value="login">Googleにログインして読む</option></select></label>
+      <label>予定の読み取り方法<select name="method"><option value="login">Googleにログインして読む（非公開・限定共有）</option><option value="public">公開カレンダーを読む</option></select></label>
       <label class="team-public">Google Calendar APIキー<input type="password" name="apiKey" autocomplete="off" spellcheck="false">
         <small>${calendarDefaults.apiKey ? "空欄でアプリに設定済みのキーを使用します。" : "公開予定の読み取りに使います。Google CloudでGoogle Calendar APIを有効にしたキーを入力してください。"}</small></label>
-      <label class="team-private">OAuthクライアントID<input name="clientId" placeholder="…apps.googleusercontent.com" autocomplete="off" spellcheck="false" autocapitalize="off">
-        <small>${calendarDefaults.clientId ? "空欄でアプリに設定済みのクライアントIDを使用します。" : "Google Cloudで作成した「ウェブ アプリケーション」のクライアントIDです。"} 保存後、予定を共有されたアカウントで接続してください。</small></label>
+      <div class="team-private"><label>OAuthクライアントID<input name="clientId" placeholder="…apps.googleusercontent.com" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <small>${calendarDefaults.clientId ? "空欄でアプリに設定済みのクライアントIDを使用します。" : "Google Cloudで作成したウェブ用クライアントIDを入力します。"} 保存したら「Googleに接続」で、予定が見えるアカウントを選んでください。</small></label>
+        <details class="team-setup-guide"><summary>クライアントIDの作り方</summary>
+          <ol><li>Google Cloudでプロジェクトを選び、<a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener noreferrer">Google Calendar API</a> を有効にします。</li>
+          <li>Google Auth Platformで同意画面を設定し、「データアクセス」で予定の閲覧権限 <code>https://www.googleapis.com/auth/calendar.events.readonly</code> を追加します。外部向けのテスト中は、利用する家族のGoogleアカウントをテストユーザーに追加します。</li>
+          <li><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">クライアント</a>で「ウェブ アプリケーション」を作成し、「承認済みのJavaScript生成元」に <code>${esc(location.origin)}</code> を登録します。</li>
+          <li>発行されたクライアントIDを上の欄に貼り付けます。</li></ol>
+        </details></div>
       <p class="pp-cal-muted">自主練はアプリ内で管理します。Google側の予定は読み取り専用です。
         <a href="https://github.com/murajun620-crypto/PracPlanner#googleカレンダーを読み取るための初期設定" target="_blank" rel="noopener noreferrer">初期設定の手順 ↗</a></p>
       <p role="alert" class="form-error"></p><button type="submit" class="pp-cal-btn">設定を保存</button>
@@ -102,7 +109,7 @@ function renderSettings(panel, config, save) {
   if (config.ids.some(Boolean)) {
     const original = document.createElement("details");
     original.className = "team-original";
-    original.innerHTML = "<summary>Googleの元の予定表を表示</summary>";
+    original.innerHTML = "<summary>Googleの元の予定表を表示</summary><p class='pp-cal-muted'>ここにはGoogleで閲覧できる予定が表示されます。非公開の予定を自主練と一緒に表示するには、アプリでもGoogleに接続してください。</p>";
     original.addEventListener("toggle", () => {
       if (!original.open || original.querySelector("iframe")) return;
       const frame = document.createElement("iframe");
@@ -222,7 +229,7 @@ export function mountCalendar(root, {plans = [], selectedDate, onAddPlan, onSele
       message = "予定を共有されたGoogleアカウントで接続してください。";
     } else if (!canRead) {
       label = "要設定";
-      message = config.method === "public" ? "IDを登録済みです。「連携設定」に公開カレンダー用のAPIキーを入力してください。" : "IDを登録済みです。「連携設定」にOAuthクライアントIDを入力してください。";
+      message = config.method === "public" ? "IDを登録済みです。部員や家族だけに共有されている場合は「非公開カレンダーを接続」を選んでください。一般公開の予定にはAPIキーを使います。" : "IDを登録済みです。OAuthクライアントIDを保存すると、予定が見えるGoogleアカウントで接続できます。";
     } else if (lastRead) {
       label = "連携済み";
       message = `${names.join("・")}の予定を反映しました。最終更新 ${new Date(lastRead).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})}`;
@@ -242,7 +249,10 @@ export function mountCalendar(root, {plans = [], selectedDate, onAddPlan, onSele
       info.append(line);
     }
     const actions = panel.querySelector(".team-actions");
+    const offerLoginSetup = names.length && !needsLogin && !hasToken &&
+      (!canRead || errors.some(error => error.status === 403 || error.status === 404));
     actions.innerHTML = `${needsLogin ? `<button class="pp-cal-btn" type="button" data-cal="login" ${authBusy || (!authReady && !authError) ? "disabled" : ""}>${authError && !authReady ? "Google接続を再試行" : "Googleに接続"}</button>` : ""}
+      ${offerLoginSetup ? '<button class="pp-cal-btn" type="button" data-cal="login-setup">非公開カレンダーを接続</button>' : ""}
       ${canRead ? `<button class="pp-cal-small-btn" type="button" data-cal="refresh" ${loading ? "disabled" : ""}>予定を更新</button>` : ""}
       ${hasToken ? '<button class="pp-cal-small-btn" type="button" data-cal="disconnect">Google接続を解除</button>' : ""}
       ${names.length ? `<a class="pp-cal-link" href="${esc(googleUrl(config.ids))}" target="_blank" rel="noopener noreferrer">Googleで元の予定表を開く ↗</a>` : ""}`;
@@ -310,6 +320,14 @@ export function mountCalendar(root, {plans = [], selectedDate, onAddPlan, onSele
   }
   panel.addEventListener("click", async event => {
     const action = event.target.closest("[data-cal]")?.dataset.cal;
+    if (action === "login-setup") {
+      const form = panel.querySelector("form");
+      panel.querySelector(".pp-cal-settings").open = true;
+      form.elements.method.value = "login";
+      form.elements.method.dispatchEvent(new Event("change"));
+      form.elements.clientId.focus();
+      return;
+    }
     if (action === "refresh") update(true);
     if (action === "disconnect") {
       clearCalendarAccess(); resetResults(); authError = ""; update();
