@@ -1,10 +1,12 @@
 import { getSyncRecords, mergeSyncRecords } from "./planner.js";
+import { getTemplateSyncRecords, mergeTemplateSyncRecords, normalizeTemplateSyncRecords } from "./practice-templates.js";
 
 export const FAMILY_REPO = "murajun620-crypto/PracPlanner-family";
 const repositoryUrl = "https://api.github.com/repos/" + FAMILY_REPO;
 const fileUrl = repositoryUrl + "/contents/family-practice.json";
 const baseVersion = 2;
 const videoVersion = 3;
+const templateVersion = 4;
 const maxAttempts = 4;
 let activeSync;
 
@@ -65,7 +67,7 @@ function decodeFile(content) {
 async function readRemote(token, branch, signal) {
   const url = fileUrl + "?ref=" + encodeURIComponent(branch);
   const response = await request(token, url, signal);
-  if (response.status === 404) return { sha: null, records: [] };
+  if (response.status === 404) return { sha: null, snapshot: { version: 0, records: [] } };
   checkResponse(response);
   const file = await response.json();
   if (file.type !== "file" || file.path !== "family-practice.json" || !file.sha) {
@@ -81,8 +83,14 @@ async function readRemote(token, branch, signal) {
   try {
     if (file.encoding === "base64" && typeof file.content === "string") raw = decodeFile(file.content);
     const data = JSON.parse(raw);
-    if ([1, baseVersion, videoVersion].includes(data.version) && Array.isArray(data.records)) {
-      return { sha: file.sha, version: data.version, records: data.records };
+    const validTemplates = data?.version === templateVersion ? Array.isArray(data.templates) : !Object.hasOwn(data ?? {}, "templates");
+    if ([1, baseVersion, videoVersion, templateVersion].includes(data?.version) && Array.isArray(data.records) && validTemplates) {
+      const snapshot = { version: data.version, records: data.records };
+      if (data.version === templateVersion) {
+        // Check every incoming template before applying even the first practice.
+        snapshot.templates = normalizeTemplateSyncRecords(data.templates);
+      }
+      return { sha: file.sha, snapshot };
     }
   } catch {
     // Format errors must never be interpreted as a new, empty file.
@@ -90,18 +98,30 @@ async function readRemote(token, branch, signal) {
   throw new Error("同期ファイルの形式を確認できません。クラウドへの上書きを中止しました。");
 }
 
+function localSnapshot(previousVersion, templates = getTemplateSyncRecords()) {
+  const records = getSyncRecords();
+  // A tombstone is history too. Older clients must never rewrite a newer schema.
+  if (templates.length || previousVersion === templateVersion) {
+    return { version: templateVersion, records, templates };
+  }
+  const version = previousVersion === videoVersion || records.some(record => record.youtubeUpdatedAt)
+    ? videoVersion : baseVersion;
+  return { version, records };
+}
+
 async function runSync(token, signal) {
   let changed = false;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const repo = await verifyRepository(token, signal);
-    const remote = await readRemote(token, repo.default_branch, signal);
-    if (mergeSyncRecords(remote.records)) changed = true;
-    const records = getSyncRecords();
-    // Families with no video history can still synchronize with a v2 client.
-    // Once upgraded, keep the v3 guard even after the last linked plan is deleted.
-    const fileVersion = remote.version === videoVersion || records.some(record => record.youtubeUpdatedAt)
-      ? videoVersion : baseVersion;
-    if (remote.version === fileVersion && JSON.stringify(remote.records) === JSON.stringify(records)) return changed;
+    const { sha, snapshot } = await readRemote(token, repo.default_branch, signal);
+    let templates = getTemplateSyncRecords();
+    if (mergeSyncRecords(snapshot.records)) changed = true;
+    if (snapshot.templates && mergeTemplateSyncRecords(snapshot.templates)) {
+      changed = true;
+      templates = getTemplateSyncRecords();
+    }
+    const content = JSON.stringify(localSnapshot(snapshot.version, templates));
+    if (sha && JSON.stringify(snapshot) === content) return changed;
 
     const destination = await verifyRepository(token, signal);
     if (destination.id !== repo.id || destination.default_branch !== repo.default_branch) {
@@ -109,15 +129,15 @@ async function runSync(token, signal) {
     }
     const body = {
       message: "Sync family practice records",
-      content: encodeFile(JSON.stringify({ version: fileVersion, records })),
+      content: encodeFile(content),
       branch: repo.default_branch,
     };
-    if (remote.sha) body.sha = remote.sha;
+    if (sha) body.sha = sha;
     const response = await request(token, fileUrl, signal, { body });
-    if (response.status === 409 || (!remote.sha && response.status === 422)) continue;
+    if (response.status === 409 || (!sha && response.status === 422)) continue;
     checkResponse(response);
     // Capture edits made on this device while the upload was in flight.
-    if (JSON.stringify(getSyncRecords()) === JSON.stringify(records)) return changed;
+    if (JSON.stringify(localSnapshot(snapshot.version)) === content) return changed;
   }
   throw new Error("ほかの更新と重なりました。端末の記録は保存されています。もう一度同期してください。");
 }

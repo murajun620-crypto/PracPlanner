@@ -5,6 +5,8 @@ import { mountCalendar } from "./calendar.js";
 import { mountAppUpdate } from "./app-update.js";
 import { icon, esc, practiceVideoButton } from "./ui.js";
 import { parseYouTubeUrl } from "./youtube.js";
+import { savePracticeTemplate } from "./practice-templates.js";
+import { openTemplatePicker } from "./template-picker.js";
 import { renderSharing, initSharing, syncAfterEdit, sharingLabel } from "./sharing.js";
 
 const routes = {
@@ -30,6 +32,7 @@ const state = {
   badgeFilter: "all", badgeMonth: todayKey().slice(0, 7)
 };
 const editor = document.querySelector("#editor");
+const templatePicker = document.querySelector("#template-picker");
 const videoDialog = document.querySelector("#practice-video");
 const reveal = document.querySelector("#award-reveal");
 const page = document.querySelector("#page");
@@ -77,6 +80,9 @@ function header(section) {
   return `<header class="page-head"><div><div class="overline"><i></i>${item.en}</div><h1>${item.title}</h1></div>
     <div class="head-tools"><span class="head-date">${icon("calendar",16)}${labelDate(today,true)}（${dow[parse(today).getDay()]}）</span>
     ${section !== "sharing" ? `<button class="primary-button" data-action="add">${icon("plus",18)} 練習を追加</button>` : ""}</div></header>`;
+}
+function templateShortcut() {
+  return `<button type="button" class="small-button template-shortcut" data-action="open-templates" aria-haspopup="dialog">${icon("clipboard", 16)} テンプレートから追加</button>`;
 }
 function segment() {
   return `<div class="segmented" role="group" aria-label="集計期間">${[["week","週間"],["month","月間"],["all","通期"]].map(([id,label]) =>
@@ -127,7 +133,7 @@ function homePlan(plans) {
     <div class="week-strip">${weekButtons}</div>
     <div class="day-heading"><h3>${state.date === todayKey() ? "今日" : labelDate(state.date)}のメニュー</h3><span>${dayPlans.length} 件</span></div>
     ${dayPlans.length ? dayPlans.map(row).join("") : `<button class="empty-add" data-action="add">${icon("plus",16)} この日に練習を追加</button>`}
-    <div class="quick-title">クイック追加</div>
+    <div class="quick-title"><span>クイック追加</span>${templateShortcut()}</div>
     <div class="quick-list">${quickRows.slice(0,3).join("")}</div>
     <details class="quick-more"><summary>ほかの6種目${icon("chevron-right",14)}</summary>${quickRows.slice(3).join("")}</details>
     </section>`;
@@ -151,7 +157,10 @@ function render() {
   } else if (section === "plan") content = renderPlanView(plans,state);
   else if (section === "badges") content = renderBadgeCollection(plans,state.badgeFilter,state.badgeMonth);
   else content = '<div id="mounted"></div>';
-  page.innerHTML = header(section) + content;
+  const templateBar = section === "plan" || section === "calendar"
+    ? `<div class="template-bar">${templateShortcut()}</div>`
+    : "";
+  page.innerHTML = header(section) + templateBar + content;
   if (section === "calendar") unmountCalendar = mountCalendar(document.querySelector("#mounted"),{
     plans, selectedDate:state.date, onSelectDate:key=>state.date=key, onAddPlan:key=>openEditor({date:key}),
     onEditPlan:id=>{
@@ -189,6 +198,15 @@ function openPracticeVideo(practice) {
     <a class="practice-video-link" href="${esc(video.url)}" target="_blank" rel="noopener noreferrer">YouTubeで開く ${icon("arrow-right", 14)}</a>`;
   if (!videoDialog.open) videoDialog.showModal();
 }
+function addFromTemplate(practice) {
+  const before = getAwardLedger();
+  savePractice(practice, { allowArchivedCategory: true });
+  state.date = practice.date;
+  templatePicker.close();
+  render();
+  showNewAwards(before, "テンプレートから練習を追加しました");
+}
+
 function openEditor(p = {}) {
   const existing = Boolean(p.id);
   const choices = [...CATEGORIES];
@@ -203,6 +221,10 @@ function openEditor(p = {}) {
     <div class="field-grid"><label>開始時刻 <small>任意</small><input type="time" name="time" value="${esc(p.time)}"></label><label>練習時間（分）<input type="number" inputmode="numeric" name="minutes" min="1" max="1440" step="1" value="${esc(p.minutes ?? 10)}" required></label></div>
     <label>YouTubeリンク <small>任意</small><input name="youtubeUrl" value="${esc(p.youtubeUrl)}"
       inputmode="url" maxlength="2048" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://youtu.be/…"></label>
+    <div class="template-save-row">
+      <button type="button" class="small-button" data-save-template>${icon("clipboard", 16)} テンプレートに保存</button>
+      <p class="template-feedback" role="status"></p>
+    </div>
     <p class="form-error" role="alert"></p>
     <div class="dialog-actions">${existing ? `<button type="button" class="delete-button" data-action="ask-delete">${icon("trash",16)} 削除</button>` : ""}
     <button type="submit" class="primary-button">${icon("check",17)} ${existing ? "変更を保存" : "計画を保存"}</button></div>
@@ -210,10 +232,13 @@ function openEditor(p = {}) {
   if (!editor.open) editor.showModal();
   const form = editor.querySelector("form");
   const youtubeField = form.elements.youtubeUrl;
+  const errorBox = form.querySelector(".form-error");
+  const feedback = form.querySelector(".template-feedback");
   youtubeField.addEventListener("input", () => youtubeField.setCustomValidity(""));
-  form.addEventListener("submit", e=>{
-    e.preventDefault();
-    const fields = Object.fromEntries(new FormData(e.target));
+  form.addEventListener("input", () => { feedback.textContent = ""; errorBox.textContent = ""; });
+  function readForm() {
+    errorBox.textContent = "";
+    const fields = Object.fromEntries(new FormData(form));
     const video = parseYouTubeUrl(fields.youtubeUrl);
     if (fields.youtubeUrl.trim() && !video) {
       youtubeField.setCustomValidity("YouTubeの動画リンクを入力してください。");
@@ -221,10 +246,25 @@ function openEditor(p = {}) {
       return;
     }
     fields.youtubeUrl = video?.url ?? "";
+    if (!fields.title.trim()) fields.title = categoryName(fields.category);
+    return fields;
+  }
+  form.querySelector("[data-save-template]").addEventListener("click", () => {
+    feedback.textContent = "";
+    const fields = readForm();
+    if (!fields) return;
+    try {
+      savePracticeTemplate(fields);
+      feedback.textContent = "テンプレートに保存しました。";
+    } catch (error) { errorBox.textContent = error.message; }
+  });
+  form.addEventListener("submit", e=>{
+    e.preventDefault();
+    const fields = readForm();
+    if (!fields) return;
     if (fields.youtubeUrl === (p.youtubeUrl ?? "")) delete fields.youtubeUrl;
     try {
       if (existing && !getPractices().some(item=>item.id === p.id)) throw new Error("ほかの端末で削除された練習です。");
-      if (!fields.title.trim()) fields.title = categoryName(fields.category);
       const before = getAwardLedger();
       savePractice({...fields,...(existing ? {id:p.id} : {})});
       state.date = fields.date;
@@ -232,7 +272,7 @@ function openEditor(p = {}) {
       render();
       syncAfterEdit();
       showNewAwards(before, existing ? "練習プランを更新しました" : "練習を計画に追加しました");
-    } catch (error) { editor.querySelector(".form-error").textContent = error.message; }
+    } catch (error) { errorBox.textContent = error.message; }
   });
 }
 document.addEventListener("click", e=>{
@@ -241,6 +281,9 @@ document.addEventListener("click", e=>{
   const {action,date,mode,step,id,index,filter} = btn.dataset;
   try {
     if (action === "add") return openEditor({date:date || state.date});
+    if (action === "open-templates") {
+      return openTemplatePicker(templatePicker, { date: state.date, onAdd: addFromTemplate });
+    }
     if (action === "edit" || action === "practice-video") {
       const found = getPractices().find(p=>p.id === id);
       if (found && action === "edit") openEditor(found);
@@ -299,6 +342,7 @@ videoDialog.addEventListener("close", () => {
 });
 window.addEventListener("hashchange",()=>{
   if(editor.open) editor.close();
+  if(templatePicker.open) templatePicker.close();
   if(videoDialog.open) videoDialog.close();
   if(reveal.open) reveal.close();
   render(); window.scrollTo(0,0);

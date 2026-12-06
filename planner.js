@@ -366,14 +366,15 @@ function writeChange(id, practice, entries) {
   return practice;
 }
 
-export function savePractice(input) {
+export function savePractice(input, { allowArchivedCategory = false } = {}) {
   const entries = readEntries(true);
   const previous = entries.find(entry => entry.id === input.id);
   if (previous?.deleted) throw new Error("この練習はすでに削除されています。");
   const data = { ...previous?.practice, ...input };
   const title = typeof data.title === "string" ? data.title.trim() : "";
   if (!title) throw new Error("練習メニュー名を入力してください。");
-  if (!categoryNames.has(data.category) || (!CATEGORIES.some(category => category.id === data.category) && data.category !== previous?.practice?.category)) {
+  if (!categoryNames.has(data.category) || (!allowArchivedCategory &&
+    data.category !== previous?.practice?.category && !CATEGORIES.some(category => category.id === data.category))) {
     throw new Error("カテゴリーを選択してください。");
   }
   localDate(data.date);

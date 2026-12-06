@@ -82,7 +82,7 @@ export function renderSharing(root) {
   const connected = Boolean(token);
   root.innerHTML = `<section id="family-panel" class="panel family-panel">
     <div class="family-icon">${icon("family",26)}</div><h2>親子で練習記録を共有</h2>
-    <p>計画・実績・獲得バッジを、家族専用の非公開リポジトリで同期します。部活・クラブのカレンダーは端末ごとに設定できます。</p>
+    <p>計画・実績・獲得バッジ・練習テンプレートを、家族専用の非公開リポジトリで同期します。部活・クラブのカレンダーは端末ごとに設定できます。</p>
     <div class="family-dest"><small>共有先</small><strong>${esc(FAMILY_REPO)}</strong></div>
     ${connected ? `<div role="status" class="sync-state"><strong>${status === "busy" ? "同期中…" : status === "error" ? "同期待ち" : "共有に接続中"}</strong><small>最終同期　${esc(lastLabel())}</small>${message ? `<p class="form-error">${esc(message)}</p>` : ""}</div>
       <div class="family-actions"><button class="primary-button" id="sync-now" ${status === "busy" ? "disabled" : ""}>今すぐ同期</button><button class="small-button" id="unlink-family">この端末の共有を解除</button></div>` :
