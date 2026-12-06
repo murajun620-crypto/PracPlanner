@@ -129,7 +129,7 @@ button:active {
 }
 
 .brand-type {
-  font: italic 900 27px/.96 var(--display);
+  font: italic 900 23px/.96 Arial, sans-serif;
   letter-spacing: -1.15px;
   display: block;
   color: #f3f6ee;
@@ -993,7 +993,7 @@ select {
     margin-left: 4px;
   }
   .brand-type {
-    font-size: 24px;
+    font-size: 20px;
   }
   .brand-type small {
     font-size: 7px;
@@ -1199,7 +1199,7 @@ select {
 @media(max-width:470px) {
   .hero {
     background-size: auto 100%;
-    background-position: 63% center;
+    background-position: right center;
     min-height: 183px;
   }
   .hero::before {
