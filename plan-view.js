@@ -1,5 +1,5 @@
 import { categoryName, getStats, periodRange, todayKey } from "./planner.js";
-import { esc, icon } from "./ui.js";
+import { esc, icon, practiceVideoButton } from "./ui.js";
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
@@ -64,6 +64,7 @@ function practiceRow(practice) {
     <div class="pv-practice-detail">
       <strong>${title}</strong>
       <span class="pv-meta"><span>${category}</span><span>${icon("clock", 13)}${esc(practice.time || "時刻未定")} · ${esc(practice.minutes)}分</span></span>
+      ${practiceVideoButton(practice)}
     </div>
     <button type="button" class="pv-edit" data-action="edit" data-id="${id}" aria-label="${title}を編集">${icon("edit", 16)}</button>
   </li>`;

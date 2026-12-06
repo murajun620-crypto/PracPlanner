@@ -3,7 +3,8 @@ import { getSyncRecords, mergeSyncRecords } from "./planner.js";
 export const FAMILY_REPO = "murajun620-crypto/PracPlanner-family";
 const repositoryUrl = "https://api.github.com/repos/" + FAMILY_REPO;
 const fileUrl = repositoryUrl + "/contents/family-practice.json";
-const fileVersion = 2;
+const baseVersion = 2;
+const videoVersion = 3;
 const maxAttempts = 4;
 let activeSync;
 
@@ -80,7 +81,7 @@ async function readRemote(token, branch, signal) {
   try {
     if (file.encoding === "base64" && typeof file.content === "string") raw = decodeFile(file.content);
     const data = JSON.parse(raw);
-    if ([1, fileVersion].includes(data.version) && Array.isArray(data.records)) {
+    if ([1, baseVersion, videoVersion].includes(data.version) && Array.isArray(data.records)) {
       return { sha: file.sha, version: data.version, records: data.records };
     }
   } catch {
@@ -96,6 +97,10 @@ async function runSync(token, signal) {
     const remote = await readRemote(token, repo.default_branch, signal);
     if (mergeSyncRecords(remote.records)) changed = true;
     const records = getSyncRecords();
+    // Families with no video history can still synchronize with a v2 client.
+    // Once upgraded, keep the v3 guard even after the last linked plan is deleted.
+    const fileVersion = remote.version === videoVersion || records.some(record => record.youtubeUpdatedAt)
+      ? videoVersion : baseVersion;
     if (remote.version === fileVersion && JSON.stringify(remote.records) === JSON.stringify(records)) return changed;
 
     const destination = await verifyRepository(token, signal);

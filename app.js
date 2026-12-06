@@ -3,7 +3,8 @@ import { countAwardTypes, renderAwardReveal, renderBadgeSpotlight, renderBadgeCo
 import { renderPlanView } from "./plan-view.js";
 import { mountCalendar } from "./calendar.js";
 import { mountAppUpdate } from "./app-update.js";
-import { icon, esc } from "./ui.js";
+import { icon, esc, practiceVideoButton } from "./ui.js";
+import { parseYouTubeUrl } from "./youtube.js";
 import { renderSharing, initSharing, syncAfterEdit, sharingLabel } from "./sharing.js";
 
 const routes = {
@@ -29,6 +30,7 @@ const state = {
   badgeFilter: "all", badgeMonth: todayKey().slice(0, 7)
 };
 const editor = document.querySelector("#editor");
+const videoDialog = document.querySelector("#practice-video");
 const reveal = document.querySelector("#award-reveal");
 const page = document.querySelector("#page");
 const dow = ["日","月","火","水","木","金","土"];
@@ -102,7 +104,7 @@ function tiles(stats, totalBadges) {
 }
 function row(p) {
   return `<div class="practice-row ${p.done ? "is-done" : ""}"><button data-action="toggle" data-id="${esc(p.id)}" class="check-button" aria-label="${esc(p.title)}を${p.done ? "未完了" : "完了"}にする" aria-pressed="${p.done}">${p.done ? icon("check",15) : ""}</button>
-    <div class="row-info"><strong>${esc(p.title)}</strong><small>${esc(categoryName(p.category))}<span>·</span>${p.time ? esc(p.time)+" · " : ""}${p.minutes}分</small></div>
+    <div class="row-info"><strong>${esc(p.title)}</strong><small>${esc(categoryName(p.category))}<span>·</span>${p.time ? esc(p.time)+" · " : ""}${p.minutes}分</small>${practiceVideoButton(p)}</div>
     <button class="icon-button" data-action="edit" data-id="${esc(p.id)}" aria-label="${esc(p.title)}を編集">${icon("edit",16)}</button></div>`;
 }
 function homePlan(plans) {
@@ -172,6 +174,21 @@ function showNewAwards(before, fallback) {
   reveal.innerHTML = renderAwardReveal(keys);
   reveal.showModal();
 }
+function openPracticeVideo(practice) {
+  const video = parseYouTubeUrl(practice.youtubeUrl);
+  if (!video) return;
+  const embed = new URL(`https://www.youtube-nocookie.com/embed/${video.id}`);
+  embed.searchParams.set("playsinline", "1");
+  embed.searchParams.set("rel", "0");
+  if (video.start) embed.searchParams.set("start", video.start);
+  videoDialog.innerHTML = `<header class="dialog-head practice-video-head">
+    <div><span class="practice-video-caption">練習動画</span><h2 id="practice-video-title">${esc(practice.title)}</h2></div>
+    <form method="dialog"><button class="icon-button" autofocus aria-label="閉じる">${icon("close")}</button></form></header>
+    <iframe class="practice-video-frame" title="YouTube 練習動画" src="${esc(embed.href)}"
+      referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+    <a class="practice-video-link" href="${esc(video.url)}" target="_blank" rel="noopener noreferrer">YouTubeで開く ${icon("arrow-right", 14)}</a>`;
+  if (!videoDialog.open) videoDialog.showModal();
+}
 function openEditor(p = {}) {
   const existing = Boolean(p.id);
   const choices = [...CATEGORIES];
@@ -184,14 +201,27 @@ function openEditor(p = {}) {
     <label>メニュー名 <small>任意</small><input name="title" value="${esc(p.title)}" maxlength="100" placeholder="空欄の場合は種目名で記録"></label>
     <label>日付<input type="date" name="date" value="${esc(p.date || state.date)}" required></label>
     <div class="field-grid"><label>開始時刻 <small>任意</small><input type="time" name="time" value="${esc(p.time)}"></label><label>練習時間（分）<input type="number" inputmode="numeric" name="minutes" min="1" max="1440" step="1" value="${esc(p.minutes ?? 10)}" required></label></div>
+    <label>YouTubeリンク <small>任意</small><input name="youtubeUrl" value="${esc(p.youtubeUrl)}"
+      inputmode="url" maxlength="2048" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://youtu.be/…"></label>
     <p class="form-error" role="alert"></p>
     <div class="dialog-actions">${existing ? `<button type="button" class="delete-button" data-action="ask-delete">${icon("trash",16)} 削除</button>` : ""}
     <button type="submit" class="primary-button">${icon("check",17)} ${existing ? "変更を保存" : "計画を保存"}</button></div>
     <div class="delete-confirm" hidden><p>この練習を削除しますか？</p><button type="button" class="small-button" data-action="cancel-delete">戻る</button> <button type="button" class="delete-button" data-action="delete" data-id="${esc(p.id)}">削除する</button></div></form>`;
   if (!editor.open) editor.showModal();
-  editor.querySelector("form").addEventListener("submit", e=>{
+  const form = editor.querySelector("form");
+  const youtubeField = form.elements.youtubeUrl;
+  youtubeField.addEventListener("input", () => youtubeField.setCustomValidity(""));
+  form.addEventListener("submit", e=>{
     e.preventDefault();
     const fields = Object.fromEntries(new FormData(e.target));
+    const video = parseYouTubeUrl(fields.youtubeUrl);
+    if (fields.youtubeUrl.trim() && !video) {
+      youtubeField.setCustomValidity("YouTubeの動画リンクを入力してください。");
+      youtubeField.reportValidity();
+      return;
+    }
+    fields.youtubeUrl = video?.url ?? "";
+    if (fields.youtubeUrl === (p.youtubeUrl ?? "")) delete fields.youtubeUrl;
     try {
       if (existing && !getPractices().some(item=>item.id === p.id)) throw new Error("ほかの端末で削除された練習です。");
       if (!fields.title.trim()) fields.title = categoryName(fields.category);
@@ -211,9 +241,10 @@ document.addEventListener("click", e=>{
   const {action,date,mode,step,id,index,filter} = btn.dataset;
   try {
     if (action === "add") return openEditor({date:date || state.date});
-    if (action === "edit") {
+    if (action === "edit" || action === "practice-video") {
       const found = getPractices().find(p=>p.id === id);
-      if (found) openEditor(found);
+      if (found && action === "edit") openEditor(found);
+      if (found && action === "practice-video") openPracticeVideo(found);
       return;
     }
     if (action === "template") return openEditor({...exercises[Number(index)],date:state.date});
@@ -263,8 +294,12 @@ editor.addEventListener("click", e=>{
   const rect=editor.getBoundingClientRect();
   if(e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) editor.close();
 });
+videoDialog.addEventListener("close", () => {
+  if (!videoDialog.open) videoDialog.replaceChildren();
+});
 window.addEventListener("hashchange",()=>{
   if(editor.open) editor.close();
+  if(videoDialog.open) videoDialog.close();
   if(reveal.open) reveal.close();
   render(); window.scrollTo(0,0);
   document.querySelector("#main").focus({preventScroll:true});

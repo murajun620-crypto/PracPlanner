@@ -19,6 +19,7 @@ const paths = {
   'chevron-left': '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>',
   'chevron-right': '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
   'arrow-right': '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  play: '<path d="m9 6 10 6-10 6z"/>',
   edit: '<path d="m15 4 5 5M4 20l4.6-.8L20 7.8a1.8 1.8 0 0 0 0-2.5l-1.3-1.4a1.8 1.8 0 0 0-2.6 0L4.8 15.4z"/>',
   bolt: '<path d="M13.5 2.5 4.8 14h6l-.3 7.5L19.3 10h-6z"/>',
   shield: '<path d="m12 3 8 3v5c0 4.5-4 8-8 10-4-2-8-5.5-8-10V6z"/>',
@@ -31,4 +32,9 @@ export function icon(name, size = 20) {
 }
 export function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+export function practiceVideoButton(practice) {
+  if (!practice.youtubeUrl) return "";
+  return `<button type="button" class="practice-video-button" data-action="practice-video" data-id="${esc(practice.id)}"
+    aria-haspopup="dialog" aria-label="${esc(practice.title)}の練習動画">${icon("play", 15)} 練習動画</button>`;
 }

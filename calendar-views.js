@@ -1,5 +1,5 @@
 import { categoryName, periodRange, todayKey } from "./planner.js";
-import { esc, icon } from "./ui.js";
+import { esc, icon, practiceVideoButton } from "./ui.js";
 
 const MODES = { month: "月", week: "週", day: "日" };
 const SOURCES = { practice: "自主練", school: "部活", club: "クラブチーム" };
@@ -40,6 +40,7 @@ function periodLabel({ start, end }, mode) {
 function practiceEntry(plan) {
   const entry = {
     source: "practice", id: plan.id, title: plan.title,
+    youtubeUrl: plan.youtubeUrl,
     startDate: plan.date, endDate: plan.date, startTime: plan.time, endTime: "",
     detail: `${categoryName(plan.category)} · ${plan.minutes}分`, done: plan.done,
   };
@@ -165,6 +166,7 @@ function agendaItem(entry, day, canEdit) {
     <div class="cv-item-text"><div class="cv-item-meta"><span class="cv-tag"><i></i>${SOURCES[entry.source]}</span>
       <span class="cv-time">${esc(timeLabel(entry, day))}</span>${done}</div>
       <h4>${esc(entry.title)}</h4>${detail.length ? `<p>${esc(detail.join(" · "))}</p>` : ""}
+      ${entry.source === "practice" ? practiceVideoButton(entry) : ""}
     </div>${edit}
   </li>`;
 }

@@ -826,6 +826,53 @@ dialog::backdrop {
   backdrop-filter: blur(3px);
 }
 
+button.practice-video-button, .cv button.practice-video-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  min-height: 36px;
+  padding: 3px 8px 3px 5px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: 650 12px/1.4 var(--sans);
+  cursor: pointer;
+}
+
+.practice-video-button:hover, .practice-video-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#practice-video {
+  width: min(704px, calc(100% - 24px));
+  padding: clamp(12px, 3vw, 22px);
+}
+
+#practice-video .practice-video-head { justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+#practice-video-title { overflow-wrap: anywhere; font-size: clamp(17px, 5vw, 23px); }
+.practice-video-caption { color: var(--muted); font-size: 12px; }
+.practice-video-frame {
+  display: block;
+  width: 100%;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 8px;
+  background: #0b0f0c;
+}
+.practice-video-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 38px;
+  margin-top: 4px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+}
+
 .dialog-head {
   align-items: flex-start;
   margin-bottom: 21px;

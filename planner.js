@@ -1,4 +1,5 @@
 import { SKILLS, SKILL_TIERS, isAwardKey, evaluateAchievements } from "./achievements.js";
+import { parseYouTubeUrl } from "./youtube.js";
 
 export const CATEGORIES = SKILLS.filter(skill => !skill.legacy);
 export const ALL_CATEGORIES = SKILLS;
@@ -143,6 +144,19 @@ function invalidRecord() {
   return new Error("同期データの形式を確認できませんでした。");
 }
 
+function validTimestamp(value) {
+  if (typeof value !== "string" || value.length !== 24) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString() === value;
+}
+
+function canonicalVideo(value) {
+  if (value === undefined || (typeof value === "string" && !value.trim())) return "";
+  const parsed = typeof value === "string" && parseYouTubeUrl(value.trim());
+  if (!parsed) throw new Error("YouTubeの動画URLを確認してください。");
+  return parsed.url;
+}
+
 function unsupportedRecord() {
   return new Error("新しい形式の練習記録があります。アプリを再読み込みしてから同期してください。");
 }
@@ -163,14 +177,15 @@ function mergeAwards(ledgers) {
 }
 
 function normalizeRecord(record) {
-  checkFields(record, ["id", "updatedAt", "deleted", "practice", "milestones", "awards"]);
+  checkFields(record, ["id", "updatedAt", "deleted", "practice", "milestones", "awards", "youtubeUpdatedAt"]);
   const { id, practice: p } = record;
   const legacy = !Object.hasOwn(record, "updatedAt") && !Object.hasOwn(record, "deleted") && !Object.hasOwn(record, "awards");
   const updatedAt = legacy ? LEGACY_TIMESTAMP : record.updatedAt;
   const deleted = legacy ? p === null : record.deleted;
-  if (!validId(id) || typeof deleted !== "boolean" || typeof updatedAt !== "string" || updatedAt.length !== 24) throw invalidRecord();
-  const timestamp = new Date(updatedAt);
-  if (!Number.isFinite(timestamp.getTime()) || timestamp.toISOString() !== updatedAt) throw invalidRecord();
+  if (!validId(id) || typeof deleted !== "boolean" || !validTimestamp(updatedAt)) throw invalidRecord();
+  let youtubeUpdatedAt = record.youtubeUpdatedAt;
+  if (Object.hasOwn(record, "youtubeUpdatedAt") &&
+      (deleted || !validTimestamp(youtubeUpdatedAt) || youtubeUpdatedAt > updatedAt)) throw invalidRecord();
   const milestones = Object.hasOwn(record, "milestones") ? record.milestones : {};
   if (!milestones || typeof milestones !== "object" || Array.isArray(milestones)) throw invalidRecord();
   const legacyAwards = {};
@@ -191,7 +206,7 @@ function normalizeRecord(record) {
   if (deleted) {
     if (p !== null) throw invalidRecord();
   } else {
-    checkFields(p, ["id", "date", "time", "title", "category", "minutes", "done"]);
+    checkFields(p, ["id", "date", "time", "title", "category", "minutes", "done", "youtubeUrl"]);
     if (p.id !== id || typeof p.title !== "string" || !p.title.trim() ||
         !categoryNames.has(p.category) ||
         typeof p.time !== "string" || (p.time && !TIME_PATTERN.test(p.time)) ||
@@ -200,12 +215,34 @@ function normalizeRecord(record) {
     }
     localDate(p.date);
     practice = { id: p.id, date: p.date, time: p.time, title: p.title.trim(), category: p.category, minutes: p.minutes, done: p.done };
+    if (Object.hasOwn(p, "youtubeUrl")) {
+      const url = canonicalVideo(p.youtubeUrl);
+      if (url) practice.youtubeUrl = url;
+      youtubeUpdatedAt ??= updatedAt;
+    }
   }
-  return { id, updatedAt, deleted, practice, milestones: orderedMilestones(milestones), awards: mergeAwards([legacyAwards, persisted]) };
+  const normalized = { id, updatedAt, deleted, practice, milestones: orderedMilestones(milestones), awards: mergeAwards([legacyAwards, persisted]) };
+  if (youtubeUpdatedAt) normalized.youtubeUpdatedAt = youtubeUpdatedAt;
+  return normalized;
 }
 
 export function getSyncRecords() {
   return readEntries(true).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+function practiceContent(practice) {
+  if (!practice) return null;
+  const { youtubeUrl, ...content } = practice;
+  return content;
+}
+
+function latestVideo(a, b) {
+  const aTime = a.youtubeUpdatedAt || "", bTime = b.youtubeUpdatedAt || "";
+  if (aTime !== bTime) return aTime > bTime ? a : b;
+  // If the same instant contains both a removal and an addition, keep the removal.
+  if (!a.practice.youtubeUrl) return a;
+  if (!b.practice.youtubeUrl) return b;
+  return a.practice.youtubeUrl > b.practice.youtubeUrl ? a : b;
 }
 
 function mergeRecord(a, b) {
@@ -215,8 +252,17 @@ function mergeRecord(a, b) {
   // Starting the same exercise again creates a fresh ID.
   if (a.deleted !== b.deleted) winner = a.deleted ? a : b;
   else if (a.updatedAt !== b.updatedAt) winner = a.updatedAt > b.updatedAt ? a : b;
-  else winner = JSON.stringify(a.practice) > JSON.stringify(b.practice) ? a : b;
-  return { ...winner, milestones: orderedMilestones(a.milestones, b.milestones), awards: mergeAwards([a.awards, b.awards]) };
+  else winner = JSON.stringify(practiceContent(a.practice)) > JSON.stringify(practiceContent(b.practice)) ? a : b;
+  const merged = { ...winner, milestones: orderedMilestones(a.milestones, b.milestones), awards: mergeAwards([a.awards, b.awards]) };
+  if (!merged.deleted && (a.youtubeUpdatedAt || b.youtubeUpdatedAt)) {
+    // Older devices know nothing about video links. Their newer edits to the
+    // rest of the practice must not undo an addition or an explicit removal.
+    const video = latestVideo(a, b);
+    merged.practice = practiceContent(winner.practice);
+    if (video.practice.youtubeUrl) merged.practice.youtubeUrl = video.practice.youtubeUrl;
+    merged.youtubeUpdatedAt = video.youtubeUpdatedAt;
+  }
+  return merged;
 }
 
 function storedAwards(entries) {
@@ -304,6 +350,11 @@ function writeChange(id, practice, entries) {
     id, updatedAt: new Date(nextTime).toISOString(), deleted: !practice, practice,
     milestones: previous?.milestones ?? {}, awards: previous?.awards ?? {},
   };
+  if (practice) {
+    const linkChanged = practice.youtubeUrl !== previous?.practice?.youtubeUrl;
+    const linkStamp = linkChanged ? record.updatedAt : previous?.youtubeUpdatedAt;
+    if (linkStamp) record.youtubeUpdatedAt = linkStamp;
+  }
   const after = entries.filter(entry => entry.id !== id).concat(record);
   attachAwards(after, mergeAwards([evaluated(entries), evaluated(after)]), id);
   try {
@@ -338,6 +389,8 @@ export function savePractice(input) {
     Date.now().toString(36) + Math.random().toString(36).slice(2);
   if (!validId(id)) throw new Error("練習を特定できませんでした。");
   const practice = { id, date: data.date, time, title, category: data.category, minutes, done: data.done === true };
+  const url = canonicalVideo(input.youtubeUrl === undefined ? previous?.practice?.youtubeUrl : input.youtubeUrl);
+  if (url) practice.youtubeUrl = url;
   return writeChange(id, practice, entries);
 }
 
