@@ -26,6 +26,20 @@ jobs:
           mkdir _site
           cp index.html ./*.css ./*.js _site/
           if [ -d assets ]; then cp -R assets _site/; fi
+      - name: Set Google Calendar browser credentials
+        env:
+          CALENDAR_API_KEY: ${{ vars.GOOGLE_CALENDAR_BROWSER_API_KEY }}
+          CALENDAR_CLIENT_ID: ${{ vars.GOOGLE_CALENDAR_WEB_CLIENT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from 'node:fs';
+          const defaults = { apiKey: process.env.CALENDAR_API_KEY || '', clientId: process.env.CALENDAR_CLIENT_ID || '' };
+          if (defaults.apiKey || defaults.clientId) {
+            writeFileSync('_site/calendar-defaults.js', 'export const calendarDefaults = ' + JSON.stringify(defaults) + ';\n');
+          }
+          NODE
+      - name: Stamp release metadata and static asset URLs
+        run: node scripts/prepare-pages.mjs _site
       - name: Upload site
         uses: actions/upload-pages-artifact@v4
         with:

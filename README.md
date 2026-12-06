@@ -30,11 +30,20 @@ py -m http.server 8000 --bind 127.0.0.1
 
 部活・クラブチームの Google カレンダー ID は各端末で個別に設定します。
 
-## 部活・クラブチームのカレンダーを表示する
+## Googleカレンダーを読み取るための初期設定
 
-「カレンダー」画面の「チームの予定」から「カレンダーを連携」を開き、参照したいチームの Google カレンダー ID を入力して保存します。部活とクラブチームは片方だけでも登録でき、後から「連携設定」で変更できます。非公開の予定は、共有先の Google アカウントでログインして閲覧します。
+「カレンダー」→「カレンダーを連携」で、部活・クラブチームのカレンダーIDまたは共有URLを登録します。片方だけでも使えます。登録済みのIDは引き継がれます。読み取り方法はGoogle側の共有設定に合わせて選んでください。
 
-ID を登録する前から、自主練の計画・記録機能を使えます。自主練はアプリ内のカレンダーに表示されます。
+- **公開カレンダー**。Google CloudでプロジェクトのGoogle Calendar APIを有効にし、APIキーを作成します。キーの「アプリケーションの制限」は「ウェブサイト」で `https://murajun620-crypto.github.io/*` を許可し、「APIの制限」はGoogle Calendar APIに限定します。アプリで「公開カレンダーを読む」を選び、キーを入力して保存します。[Google Cloudの認証情報](https://console.cloud.google.com/apis/credentials) · [ウェブサイト用キーの制限](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys)
+- **特定のアカウントに共有されたカレンダー**。Google CloudでGoogle Calendar APIを有効にし、Google Auth Platformの同意画面を設定します。「ウェブ アプリケーション」のOAuthクライアントを作成し、承認済みのJavaScript生成元に `https://murajun620-crypto.github.io` を指定します。テスト公開の場合は利用するGoogleアカウントをテストユーザーに登録します。アプリで「Googleにログインして読む」を選び、クライアントIDを保存し、「Googleに接続」を押します。Googleの同意画面で予定の閲覧を許可してください。接続が期限切れになったら、もう一度「Googleに接続」を押します。[Googleの初期設定手順](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid) · [カレンダーの閲覧権限](https://developers.google.com/workspace/calendar/api/auth)
+
+月・週・日の各表示に、自主練・部活・クラブチームの予定が色分けされます。Googleの予定は画面を開いたとき、表示期間を移動したとき、画面を開いている間は約5分ごとに読み取ります。「予定を更新」で変更をすぐ確認できます。自主練の登録・編集はアプリ内で行い、達成率は自主練だけで算出します。Googleの予定とログイン用トークンはメモリ内で扱い、家族用リポジトリには送信しません。
+
+両端末で同じGoogle Cloud設定を使う場合は、公開アプリのリポジトリで **Settings → Secrets and variables → Actions → Variables** に `GOOGLE_CALENDAR_BROWSER_API_KEY` または `GOOGLE_CALENDAR_WEB_CLIENT_ID` を登録し、Pagesを再デプロイできます。配信されるのはウェブサイト制限付きブラウザーAPIキーと公開クライアントIDです。クライアントシークレットは使用しません。各端末は対象のカレンダーIDを登録し、非公開の場合はそれぞれ閲覧権限のあるアカウントで接続します。
+
+## アプリの更新
+
+画面の「v1.0.0」のような表示で、使用中のバージョンを確認できます。「アプリを更新」を押すと最新の公開版を確認し、更新があれば開いている画面を読み込み直します。練習記録と連携設定は引き継がれます。Googleカレンダーの予定だけを読み直すときは、カレンダー画面の「予定を更新」を使います。
 
 ## GitHub Pages に公開する
 
@@ -43,4 +52,4 @@ ID を登録する前から、自主練の計画・記録機能を使えます�
 3. **Actions → Deploy to GitHub Pages** を開き、`deploy` の完了を確認します。既にコミット済みなら **Run workflow** から `main` を選んで開始できます。
 4. **Settings → Pages → Visit site** で表示された URL をスマホで開きます。以降、`main` にプッシュするたびにアプリが更新されます。
 
-ビルドや API キーの設定は不要です。[GitHub Pages の公開元設定](https://docs.github.com/ja/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+公開用ファイルはワークフローが生成します。バージョン番号は `version.json` で管理し、ローカル表示用に `index.html` の `app-version` にも同じ番号を指定します。Googleカレンダーの初期設定前から、自主練の計画と記録を利用できます。[GitHub Pages の公開元設定](https://docs.github.com/ja/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)

@@ -4,8 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101411">
+  <meta name="app-version" content="1.0.0">
+  <meta name="app-build" content="source">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; frame-src https://calendar.google.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; connect-src 'self' https://api.github.com https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://calendar.google.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="description" content="バスケットボール自主練の計画、実施記録、バッジコレクション">
   <title>COURTLOG | 自主練ダッシュボード</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
@@ -13,6 +15,8 @@
   <link rel="stylesheet" href="./plan-view.css">
   <link rel="stylesheet" href="./badges.css">
   <link rel="stylesheet" href="./calendar.css">
+  <link rel="stylesheet" href="./calendar-views.css">
+  <link rel="stylesheet" href="./app-update.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -24,7 +28,10 @@
         <span class="brand-type">COURT<span>LOG</span><small>BASKETBALL TRAINING</small></span>
       </a>
       <nav id="side-nav" aria-label="メインメニュー"></nav>
-      <div class="rail-foot"><span class="storage-dot"></span> この端末に記録を保存</div>
+      <div class="rail-end">
+        <div class="rail-foot"><span class="storage-dot"></span> この端末に記録を保存</div>
+        <div id="app-update"></div>
+      </div>
     </aside>
     <main id="main" tabindex="-1">
       <div id="page"></div>

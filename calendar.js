@@ -1,230 +1,317 @@
-import { categoryName, todayKey } from "./planner.js";
+import { todayKey } from "./planner.js";
+import { calendarRange, renderCalendarView } from "./calendar-views.js";
+import { readGoogleEvents } from "./google-events.js";
+import { authorizeCalendar, clearCalendarAccess, getCalendarAccessToken, prepareCalendarSignIn } from "./google-calendar-auth.js";
+import { calendarDefaults } from "./calendar-defaults.js";
+import { esc, icon } from "./ui.js";
 
-const SOURCE_KEY = "pracplanner.team-calendars.v1";
-const TEAM_NAMES = ["部活", "クラブチーム"];
-const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"];
-const calendarBase = "https://calendar.google.com";
-const dayFormatter = new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "short" });
-const pad = (value) => String(value).padStart(2, "0");
+const sourceKey = "pracplanner.team-calendars.v1";
+const settingsKey = "pracplanner.team-calendar-settings.v2";
+const modeKey = "pracplanner.team-calendar-view.v1";
+const teamNames = ["部活", "クラブチーム"];
+const modes = ["month", "week", "day"];
+const refreshInterval = 5 * 60 * 1000;
+const googleOrigin = "https://calendar.google.com";
 
-function asLocalDate(key) {
-  return new Date(key + "T12:00:00");
+function readSetting(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
 }
 
-function eventDescription(plan) {
-  const name = categoryName(plan.category);
-  return `${name} · ${plan.minutes}分`;
+function validId(value) {
+  return typeof value === "string" && /^[^\s@/<>?&]+@[^\s@/<>?#&]+\.[^\s@/<>?#&]+$/.test(value);
 }
 
-function validCalendarId(value) {
-  return typeof value === "string" && /^[^\s@/<>?#&]+@[^\s@/<>?#&]+\.[^\s@/<>?#&]+$/.test(value);
-}
-
-function parseCalendarId(input) {
+export function parseCalendarId(input) {
   const value = input.trim();
-  if (!value || validCalendarId(value)) return value;
+  if (!value || validId(value)) return value;
   try {
     const url = new URL(value);
-    if (url.origin !== calendarBase || !url.pathname.startsWith("/calendar/")) return null;
+    if (url.origin !== googleOrigin || !url.pathname.startsWith("/calendar/")) return null;
+    const publicFeed = url.pathname.match(/^\/calendar\/ical\/([^/]+)\/public\/basic\.ics$/);
+    if (publicFeed) {
+      const id = decodeURIComponent(publicFeed[1]);
+      return validId(id) ? id : null;
+    }
     const id = url.searchParams.get("src") || url.searchParams.get("cid");
     if (!id) return null;
-    if (validCalendarId(id)) return id;
+    if (validId(id)) return id;
     const decoded = atob(id.replace(/-/g, "+").replace(/_/g, "/"));
-    return validCalendarId(decoded) ? decoded : null;
-  } catch {
-    return null;
-  }
+    return validId(decoded) ? decoded : null;
+  } catch { return null; }
 }
 
-function loadTeams() {
-  try {
-    const ids = JSON.parse(localStorage.getItem(SOURCE_KEY) || "[]");
-    return TEAM_NAMES.map((_, index) => validCalendarId(ids?.[index]) ? ids[index] : "");
-  } catch {
-    return ["", ""];
-  }
+function loadSettings() {
+  let config, oldIds;
+  try { config = JSON.parse(readSetting(settingsKey)); } catch {}
+  try { oldIds = JSON.parse(readSetting(sourceKey)); } catch {}
+  const ids = config?.ids ?? oldIds;
+  return {
+    ids: teamNames.map((_, i) => validId(ids?.[i]) ? ids[i] : ""),
+    method: config?.method === "login" || (!config && !calendarDefaults.apiKey && calendarDefaults.clientId) ? "login" : "public",
+    apiKey: typeof config?.apiKey === "string" ? config.apiKey : "",
+    clientId: typeof config?.clientId === "string" ? config.clientId : ""
+  };
 }
 
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(label, className, onClick) {
-  const control = el("button", className, label);
-  control.type = "button";
-  control.addEventListener("click", onClick);
-  return control;
-}
-
-function externalLink(text, url) {
-  const link = el("a", "pp-cal-link", text);
-  link.href = url;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  return link;
-}
-
-function teamCalendarUrl(ids) {
-  const url = new URL("/calendar/embed", calendarBase);
-  url.search = new URLSearchParams({
-    mode: "AGENDA", hl: "ja", ctz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    showTitle: "0", showPrint: "0", showTabs: "0", showCalendars: "0"
-  }).toString();
+function googleUrl(ids) {
+  const url = new URL("/calendar/embed", googleOrigin);
+  url.search = new URLSearchParams({hl:"ja", mode:"AGENDA", ctz:Intl.DateTimeFormat().resolvedOptions().timeZone});
   for (const id of new Set(ids.filter(Boolean))) url.searchParams.append("src", id);
   return url.href;
 }
 
-function renderTeams(panel) {
-  let ids = loadTeams();
-  function draw(message = "") {
-    const title = el("h2", "", "チームの予定");
-    const header = el("div", "pp-cal-heading");
-    const connected = ids.some(Boolean);
-    const details = el("details", "pp-cal-settings");
-    const setup = el("summary", "pp-cal-small-btn", connected ? "連携設定" : "カレンダーを連携");
-    const form = el("form", "pp-cal-form");
-    details.append(setup, form);
-    const help = el("p", "pp-cal-muted", "パソコンのGoogleカレンダーで「設定と共有」→「カレンダーの統合」を開き、カレンダーIDをコピーしてください。");
-    form.append(help);
-    const inputs = TEAM_NAMES.map((name, index) => {
-      const label = el("label", "", `${name}のカレンダーID`);
-      const input = el("input");
-      input.type = "text";
-      input.placeholder = "カレンダーID または 共有URL";
-      input.value = ids[index];
-      input.autocomplete = "off";
-      input.autocapitalize = "off";
-      input.spellcheck = false;
-      input.addEventListener("input", () => input.setCustomValidity(""));
-      label.append(input);
-      form.append(label);
-      return input;
-    });
-    const submit = el("button", "pp-cal-btn", "設定を保存");
-    submit.type = "submit";
-    form.append(submit);
-    header.append(title);
-    const content = [header];
-    if (connected) {
-      const url = teamCalendarUrl(ids);
-      const iframe = el("iframe", "pp-cal-frame");
-      iframe.title = "Googleカレンダーのチーム練習予定";
-      iframe.src = url;
-      iframe.loading = "lazy";
-      iframe.referrerPolicy = "no-referrer";
-      content.push(iframe, externalLink("Googleカレンダーで開く ↗", url),
-        el("p", "pp-cal-muted", "非公開の予定を見るには、共有されたGoogleアカウントでログインしてください。"));
-    } else {
-      content.push(el("p", "pp-cal-muted", "部活やクラブチームのGoogleカレンダーをここで確認できます。"));
-    }
-    const status = el("span", "pp-cal-status", message);
-    status.setAttribute("role", "status");
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const next = inputs.map((input) => parseCalendarId(input.value));
-      const invalid = next.indexOf(null);
-      if (invalid !== -1) {
-        inputs[invalid].setCustomValidity("GoogleのカレンダーIDか、カレンダーの共有URLを入力してください。");
-        inputs[invalid].reportValidity();
-        return;
-      }
-      try {
-        localStorage.setItem(SOURCE_KEY, JSON.stringify(next));
-      } catch {
-        status.textContent = "設定を保存できませんでした。ブラウザーのストレージ設定を確認してください。";
-        return;
-      }
-      ids = next;
-      draw("設定を保存しました。");
-      panel.querySelector("summary").focus();
-    });
-    panel.replaceChildren(...content, details, status);
-  }
-  draw();
+function sourceList(config) {
+  return config.ids.map((id, sourceIndex) => ({id, name:teamNames[sourceIndex], sourceIndex})).filter(source => source.id);
 }
 
-export function mountCalendar(root, { plans = [], selectedDate, onAddPlan, onSelectDate } = {}) {
-  const today = todayKey();
-  let selected = selectedDate || today;
-  const calendar = el("section", "pp-cal-card");
-  const dayPlans = el("section", "pp-cal-card");
-  const teams = el("section", "pp-cal-card pp-cal-teams");
-  const layout = el("div", "pp-cal");
-  layout.append(calendar, dayPlans, teams);
-  root.replaceChildren(layout);
-
-  function select(key, focusSelector) {
-    selected = key;
-    drawCalendar();
-    drawDay();
-    if (focusSelector) calendar.querySelector(focusSelector)?.focus();
-    onSelectDate?.(key);
+function moveDate(selected, mode, direction) {
+  const date = new Date(selected + "T12:00:00");
+  if (mode === "month") {
+    const day = date.getDate();
+    date.setDate(1);
+    date.setMonth(date.getMonth() + direction);
+    const last = new Date(date);
+    last.setMonth(last.getMonth() + 1, 0);
+    date.setDate(Math.min(day, last.getDate()));
+  } else {
+    date.setDate(date.getDate() + direction * (mode === "week" ? 7 : 1));
   }
+  return todayKey(date);
+}
 
-  function moveMonth(offset) {
-    const date = asLocalDate(selected);
-    const last = new Date(date.getFullYear(), date.getMonth() + offset + 1, 0, 12);
-    last.setDate(Math.min(date.getDate(), last.getDate()));
-    select(todayKey(last), offset < 0 ? ".pp-cal-prev" : ".pp-cal-next");
+function renderSettings(panel, config, save) {
+  panel.innerHTML = `<header class="pp-cal-heading"><h2>Googleカレンダー連携</h2></header>
+    <div class="team-status" role="status" aria-live="polite"></div>
+    <div class="team-actions"></div>
+    <details class="pp-cal-settings"><summary class="pp-cal-small-btn">${icon("calendar",15)} ${config.ids.some(Boolean) ? "連携設定" : "カレンダーを連携"}</summary>
+    <form class="pp-cal-form">
+      <p class="pp-cal-muted">Googleカレンダーの「設定と共有」→「カレンダーの統合」でIDを確認できます。</p>
+      ${teamNames.map((name,i)=>`<label>${name}のカレンダーID<input name="source${i}" value="${esc(config.ids[i])}" placeholder="カレンダーID または 共有URL" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join("")}
+      <label>予定の読み取り方法<select name="method"><option value="public">公開カレンダーを読む</option><option value="login">Googleにログインして読む</option></select></label>
+      <label class="team-public">Google Calendar APIキー<input type="password" name="apiKey" autocomplete="off" spellcheck="false">
+        <small>${calendarDefaults.apiKey ? "空欄でアプリに設定済みのキーを使用します。" : "公開予定の読み取りに使います。Google CloudでGoogle Calendar APIを有効にしたキーを入力してください。"}</small></label>
+      <label class="team-private">OAuthクライアントID<input name="clientId" placeholder="…apps.googleusercontent.com" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <small>${calendarDefaults.clientId ? "空欄でアプリに設定済みのクライアントIDを使用します。" : "Google Cloudで作成した「ウェブ アプリケーション」のクライアントIDです。"} 保存後、予定を共有されたアカウントで接続してください。</small></label>
+      <p class="pp-cal-muted">自主練はアプリ内で管理します。Google側の予定は読み取り専用です。
+        <a href="https://github.com/murajun620-crypto/PracPlanner#googleカレンダーを読み取るための初期設定" target="_blank" rel="noopener noreferrer">初期設定の手順 ↗</a></p>
+      <p role="alert" class="form-error"></p><button type="submit" class="pp-cal-btn">設定を保存</button>
+    </form></details>`;
+  if (config.ids.some(Boolean)) {
+    const original = document.createElement("details");
+    original.className = "team-original";
+    original.innerHTML = "<summary>Googleの元の予定表を表示</summary>";
+    original.addEventListener("toggle", () => {
+      if (!original.open || original.querySelector("iframe")) return;
+      const frame = document.createElement("iframe");
+      frame.title = "Googleカレンダーの部活・クラブ予定";
+      frame.referrerPolicy = "no-referrer";
+      frame.src = googleUrl(config.ids);
+      original.append(frame);
+    });
+    panel.append(original);
   }
-
-  function drawCalendar() {
-    const cursor = asLocalDate(selected);
-    const year = cursor.getFullYear();
-    const month = cursor.getMonth();
-    const first = new Date(year, month, 1, 12);
-    const last = new Date(year, month + 1, 0, 12);
-    const monthPlans = plans.filter((plan) => plan.date.startsWith(selected.slice(0, 7)));
-    const counts = new Map();
-    for (const plan of monthPlans) counts.set(plan.date, (counts.get(plan.date) || 0) + 1);
-    const title = el("h2", "", `${year}年${month + 1}月`);
-    const nav = el("div", "pp-cal-controls");
-    const prev = button("‹", "pp-cal-arrow pp-cal-prev", () => moveMonth(-1));
-    const next = button("›", "pp-cal-arrow pp-cal-next", () => moveMonth(1));
-    prev.setAttribute("aria-label", "前の月");
-    next.setAttribute("aria-label", "次の月");
-    nav.append(prev, button("今日", "pp-cal-today-btn", () => select(today, ".pp-cal-today-btn")), next);
-    const heading = el("div", "pp-cal-heading");
-    heading.append(title, nav);
-    const grid = el("div", "pp-cal-grid");
-    for (const weekday of WEEKDAYS) grid.append(el("span", "pp-cal-weekday", weekday));
-    const startOffset = (first.getDay() + 6) % 7;
-    for (let index = 0; index < startOffset; index++) grid.append(el("span"));
-    for (let day = 1; day <= last.getDate(); day++) {
-      const key = `${year}-${pad(month + 1)}-${pad(day)}`;
-      const count = counts.get(key) || 0;
-      const cell = button(String(day), "pp-cal-cell", () => select(key, '.pp-cal-cell[aria-pressed="true"]'));
-      cell.setAttribute("aria-pressed", String(key === selected));
-      cell.setAttribute("aria-label", `${month + 1}月${day}日、自主練${count}件`);
-      if (key === today) cell.setAttribute("aria-current", "date");
-      if (count) cell.classList.add("pp-cal-has-plan");
-      grid.append(cell);
+  const form = panel.querySelector("form");
+  form.elements.method.value = config.method;
+  form.elements.apiKey.value = config.apiKey;
+  form.elements.clientId.value = config.clientId;
+  function showMethod() {
+    panel.querySelector(".team-public").hidden = form.elements.method.value !== "public";
+    panel.querySelector(".team-private").hidden = form.elements.method.value !== "login";
+  }
+  showMethod();
+  form.elements.method.onchange = showMethod;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const nextIds = teamNames.map((_, i) => parseCalendarId(form.elements["source"+i].value));
+    const invalid = nextIds.indexOf(null);
+    const message = form.querySelector(".form-error");
+    message.textContent = "";
+    if (invalid >= 0) {
+      message.textContent = `${teamNames[invalid]}のカレンダーIDまたはGoogleの共有URLを確認してください。`;
+      form.elements["source"+invalid].focus();
+      return;
     }
-    const footer = el("div", "pp-cal-footer");
-    footer.append(el("span", "pp-cal-key", `自主練 ${monthPlans.length}件`));
-    calendar.replaceChildren(heading, grid, footer);
-  }
+    const clientId = form.elements.clientId.value.trim();
+    if (form.elements.method.value === "login" && clientId && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId)) {
+      message.textContent = "Google Cloudのウェブ用OAuthクライアントIDを入力してください。";
+      form.elements.clientId.focus();
+      return;
+    }
+    const next = {ids:nextIds, method:form.elements.method.value, apiKey:form.elements.apiKey.value.trim(), clientId};
+    try { localStorage.setItem(settingsKey, JSON.stringify(next)); }
+    catch { message.textContent = "連携設定を保存できませんでした。ブラウザーの保存設定を確認してください。"; return; }
+    // After the v2 settings exist, the v1 entry is no longer needed (including removed IDs).
+    try { localStorage.removeItem(sourceKey); } catch {}
+    save(next);
+    panel.querySelector("summary").focus();
+  };
+}
 
-  function drawDay() {
-    const items = plans.filter((plan) => plan.date === selected)
-      .sort((a, b) => a.time.localeCompare(b.time, "ja") || a.title.localeCompare(b.title, "ja"));
-    const heading = el("div", "pp-cal-heading");
-    heading.append(el("h2", "", `${dayFormatter.format(asLocalDate(selected))}の自主練`));
-    if (onAddPlan) heading.append(button("＋ 計画を追加", "pp-cal-small-btn", () => onAddPlan(selected)));
-    dayPlans.replaceChildren(heading);
-    if (!items.length) dayPlans.append(el("p", "pp-cal-muted", "この日の自主練はまだありません。"));
-    for (const plan of items) {
-      const row = el("article", "pp-cal-event");
-      const meta = el("p", "pp-cal-event-meta", `${plan.time || "時間未定"}　·　${eventDescription(plan)}${plan.done ? "　·　達成済み" : ""}`);
-      row.append(meta, el("h3", "", plan.title));
-      dayPlans.append(row);
+export function mountCalendar(root, {plans = [], selectedDate, onAddPlan, onSelectDate, onEditPlan} = {}) {
+  let selected = selectedDate || todayKey();
+  const savedMode = readSetting(modeKey);
+  let mode = modes.includes(savedMode) ? savedMode : "month";
+  let config = loadSettings();
+  let request, loading = false, disposed = false, authBusy = false;
+  let authReady = false, authError = "", feedback = "";
+  let loadedRange = null, errors = [], events = [], lastRead = 0;
+  let authGeneration = 0;
+
+  root.innerHTML = '<div class="pp-cal"><section class="pp-cal-card pp-cal-teams"></section><div class="team-view"></div></div>';
+  const view = root.querySelector(".team-view");
+  const panel = root.querySelector(".pp-cal-teams");
+  const clientId = () => config.clientId || calendarDefaults.clientId;
+  const apiKey = () => config.apiKey || calendarDefaults.apiKey;
+  const authToken = () => config.method === "login" && clientId() ? getCalendarAccessToken(clientId()) : "";
+
+  function setDate(date) {
+    selected = date;
+    onSelectDate?.(date);
+    update();
+  }
+  function paint() {
+    let emptyText = "予定はありません。";
+    if (loading) emptyText = "Googleの予定を読み込み中です。";
+    else if (errors.length || (config.ids.some(Boolean) && !lastRead)) emptyText = "表示できる予定はありません。Google連携の状態を確認してください。";
+    renderCalendarView(view, {
+      selected, mode, plans, events, emptyText,
+      onSelect:setDate, onAdd:onAddPlan, onEdit:onEditPlan,
+      onNavigate:direction => setDate(moveDate(selected, mode, direction)),
+      onToday:() => setDate(todayKey()),
+      onMode:next => {
+        if (!modes.includes(next) || next === mode) return;
+        mode = next;
+        try { localStorage.setItem(modeKey, next); } catch {}
+        update();
+      }
+    });
+  }
+  function cancel() {
+    request?.abort();
+    request = undefined;
+    loading = false;
+  }
+  function resetResults() {
+    cancel();
+    loadedRange = null; events = []; errors = []; lastRead = 0;
+  }
+  function status() {
+    const names = sourceList(config).map(source => source.name);
+    const hasToken = Boolean(authToken());
+    const needsLogin = names.length && config.method === "login" && clientId() && !hasToken;
+    const canRead = names.length && (config.method === "public" ? apiKey() : hasToken);
+    let message = feedback;
+    if (!names.length) message ||= "部活・クラブを連携すると、自主練と同じカレンダーに予定が表示されます。";
+    else if (loading) message = `${names.join("・")}の予定を読み込み中…`;
+    else if (authError) message = authError;
+    else if (needsLogin) message = "予定を共有されたGoogleアカウントで接続してください。";
+    else if (!canRead) message = config.method === "public" ? "IDを登録済みです。「連携設定」に公開カレンダー用のAPIキーを入力してください。" : "IDを登録済みです。「連携設定」にOAuthクライアントIDを入力してください。";
+    else if (lastRead && !errors.length) message = `${names.join("・")}の予定を反映しました。最終更新 ${new Date(lastRead).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})}`;
+    const info = panel.querySelector(".team-status");
+    info.replaceChildren();
+    if (message) info.append(document.createTextNode(message));
+    for (const error of errors) {
+      const line = document.createElement("p");
+      line.className = "form-error";
+      line.textContent = (error.calendarName ? error.calendarName + "　" : "") + error.message;
+      info.append(line);
+    }
+    const actions = panel.querySelector(".team-actions");
+    actions.innerHTML = `${needsLogin ? `<button class="pp-cal-btn" type="button" data-cal="login" ${authBusy || (!authReady && !authError) ? "disabled" : ""}>${authError && !authReady ? "Google接続を再試行" : "Googleに接続"}</button>` : ""}
+      ${canRead ? `<button class="pp-cal-small-btn" type="button" data-cal="refresh" ${loading ? "disabled" : ""}>予定を更新</button>` : ""}
+      ${hasToken ? '<button class="pp-cal-small-btn" type="button" data-cal="disconnect">Google接続を解除</button>' : ""}
+      ${names.length ? `<a class="pp-cal-link" href="${esc(googleUrl(config.ids))}" target="_blank" rel="noopener noreferrer">Googleで元の予定表を開く ↗</a>` : ""}`;
+  }
+  async function prepareLogin() {
+    const generation = ++authGeneration;
+    authReady = false; authError = "";
+    if (config.method !== "login" || !clientId() || !config.ids.some(Boolean)) return;
+    try {
+      await prepareCalendarSignIn();
+      if (disposed || generation !== authGeneration) return;
+      authReady = true;
+    } catch {
+      if (disposed || generation !== authGeneration) return;
+      authError = "Googleの接続画面を準備できませんでした。通信を確認して再試行してください。";
+    }
+    status();
+  }
+  async function update(force = false) {
+    const range = calendarRange(selected, mode);
+    const token = authToken();
+    if (!config.ids.some(Boolean) || !(config.method === "public" ? apiKey() : token)) {
+      resetResults(); paint(); status(); return;
+    }
+    const contained = loadedRange && range.start >= loadedRange.start && range.end <= loadedRange.end;
+    if (!force && contained && (loading || Date.now() - lastRead < refreshInterval)) {
+      paint(); status(); return;
+    }
+    cancel();
+    if (!contained) events = [];
+    errors = []; feedback = ""; loading = true;
+    loadedRange = range;
+    const controller = new AbortController();
+    request = controller;
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    paint(); status();
+    try {
+      const result = await readGoogleEvents({calendars:sourceList(config), ...range,
+        apiKey:config.method === "public" ? apiKey() : "", accessToken:token, signal:controller.signal});
+      if (disposed || request !== controller) return;
+      events = result.events; errors = result.errors; lastRead = Date.now();
+      if (token && errors.some(e => e.status === 401)) {
+        clearCalendarAccess(); events = []; lastRead = 0;
+      }
+    } catch {
+      if (disposed || request !== controller) return;
+      errors = [{message:"Googleの予定を取得できませんでした。「予定を更新」で再試行してください。"}];
+      events = []; lastRead = 0;
+    } finally {
+      clearTimeout(timeout);
+      if (!disposed && request === controller) {
+        request = undefined; loading = false; paint(); status();
+      }
     }
   }
-
-  drawCalendar();
-  drawDay();
-  renderTeams(teams);
+  function buildSettings() {
+    renderSettings(panel, config, next => {
+      if (next.method !== config.method || next.clientId !== config.clientId || !next.ids.some(Boolean)) clearCalendarAccess();
+      config = next;
+      authBusy = false;
+      feedback = "設定を保存しました。";
+      resetResults(); buildSettings(); prepareLogin(); update();
+    });
+  }
+  panel.addEventListener("click", async event => {
+    const action = event.target.closest("[data-cal]")?.dataset.cal;
+    if (action === "refresh") update(true);
+    if (action === "disconnect") {
+      clearCalendarAccess(); resetResults(); authError = ""; update();
+    }
+    if (action !== "login" || authBusy) return;
+    if (!authReady) { await prepareLogin(); return; }
+    const generation = authGeneration;
+    authBusy = true; authError = ""; status();
+    try {
+      await authorizeCalendar(clientId());
+      if (disposed || generation !== authGeneration) return;
+      await update(true);
+    } catch (error) {
+      if (!disposed && generation === authGeneration) authError = error.message;
+    } finally {
+      if (!disposed && generation === authGeneration) { authBusy = false; status(); }
+    }
+  });
+  function refreshIfVisible() {
+    if (!document.hidden) update();
+  }
+  buildSettings(); prepareLogin(); update();
+  const timer = setInterval(refreshIfVisible, refreshInterval);
+  document.addEventListener("visibilitychange",refreshIfVisible);
+  window.addEventListener("online",refreshIfVisible);
+  return () => {
+    disposed = true; cancel(); clearInterval(timer);
+    document.removeEventListener("visibilitychange",refreshIfVisible);
+    window.removeEventListener("online",refreshIfVisible);
+  };
 }

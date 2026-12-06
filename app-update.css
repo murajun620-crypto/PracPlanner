@@ -1,0 +1,18 @@
+.app-update { min-width: 0; color: #b8c3b9; }
+.app-update-row, .app-update-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.app-update-version {
+  color: #aab7ad; font: 600 11px/1.3 system-ui,sans-serif; letter-spacing: .025em;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.app-update button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer;
+  min-height: 32px; border: 0; border-radius: 6px; background: transparent; color: #cbd6cb;
+  font: inherit; font-size: 11px; font-weight: 600; white-space: nowrap;
+}
+.app-update .app-update-check { padding: 2px 6px; }
+.app-update .app-update-check:hover, .app-update .app-update-force { color: #bef467; }
+.app-update .app-update-check:disabled { opacity: .65; cursor: progress; }
+.app-update button:focus-visible { outline: 2px solid #bef467; outline-offset: 1px; }
+.app-update-feedback { font-size: 11px; line-height: 1.5; }
+.app-update-feedback [role="status"]:empty, .app-update [hidden] { display: none; }
+.app-update .app-update-force { min-height: 28px; padding: 2px 3px; text-decoration: underline; }

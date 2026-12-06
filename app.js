@@ -2,6 +2,7 @@ import { CATEGORIES, categoryName, todayKey, periodRange, getPractices, savePrac
 import { countAwardTypes, renderAwardReveal, renderBadgeSpotlight, renderBadgeCollection } from "./badges.js";
 import { renderPlanView } from "./plan-view.js";
 import { mountCalendar } from "./calendar.js";
+import { mountAppUpdate } from "./app-update.js";
 import { icon, esc } from "./ui.js";
 import { renderSharing, initSharing, syncAfterEdit, sharingLabel } from "./sharing.js";
 
@@ -129,7 +130,10 @@ function homePlan(plans) {
     <details class="quick-more"><summary>ほかの6種目${icon("chevron-right",14)}</summary>${quickRows.slice(3).join("")}</details>
     </section>`;
 }
+let unmountCalendar;
 function render() {
+  unmountCalendar?.();
+  unmountCalendar = undefined;
   const plans = getPractices();
   const section = route();
   document.title = `${routes[section].title} | COURTLOG`;
@@ -146,8 +150,12 @@ function render() {
   else if (section === "badges") content = renderBadgeCollection(plans,state.badgeFilter,state.badgeMonth);
   else content = '<div id="mounted"></div>';
   page.innerHTML = header(section) + content;
-  if (section === "calendar") mountCalendar(document.querySelector("#mounted"),{
-    plans,selectedDate:state.date,onSelectDate:key=>state.date=key,onAddPlan:key=>openEditor({date:key})
+  if (section === "calendar") unmountCalendar = mountCalendar(document.querySelector("#mounted"),{
+    plans, selectedDate:state.date, onSelectDate:key=>state.date=key, onAddPlan:key=>openEditor({date:key}),
+    onEditPlan:id=>{
+      const practice = getPractices().find(item=>item.id === id);
+      if (practice) openEditor(practice);
+    }
   });
   if (section === "sharing") renderSharing(document.querySelector("#mounted"));
 }
@@ -264,5 +272,6 @@ window.addEventListener("hashchange",()=>{
 window.addEventListener("storage", e=>{
   if (!e.key || e.key.startsWith("pracplanner.")) render();
 });
+mountAppUpdate(document.getElementById("app-update"));
 render();
 initSharing(render, notify);
