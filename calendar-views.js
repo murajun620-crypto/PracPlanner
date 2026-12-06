@@ -118,22 +118,28 @@ function legend() {
     `<span class="cv-source-${source}"><i aria-hidden="true"></i>${label}</span>`).join("")}</div>`;
 }
 
+function monthTime(entry, day) {
+  if (entry.allDay) return "終日";
+  if (entry.startDate < day) return "継続";
+  return entry.startTime || "未定";
+}
+
 function monthGrid(days, grouped, selected, today) {
   const weekday = atNoon(days[0]).getDay();
   const offset = (weekday + 6) % 7;
   const cells = days.map(day => {
     const items = grouped.get(day);
-    const sources = Object.keys(SOURCES).filter(source => items.some(item => item.source === source));
-    const dots = sources.map(source => `<i class="cv-source-${source}"></i>`).join("");
-    const sample = items.slice(0, 2).map(item =>
-      `<span class="cv-mini cv-source-${item.source}"><i></i><span>${esc(item.title)}</span></span>`).join("");
-    const extra = items.length > 2 ? `<span class="cv-mini-more">＋${items.length - 2}件</span>` : "";
-    const counts = sources.map(source => SOURCES[source] + items.filter(item => item.source === source).length + "件");
-    const label = `${dayLabel(day)}、${counts.length ? counts.join("、") : "予定なし"}`;
+    const preview = items.slice(0, 3);
+    const sample = preview.map(item => `<span class="cv-mini cv-source-${item.source}">
+      <span class="cv-mini-time">${esc(monthTime(item, day))}</span><span class="cv-mini-title">${esc(item.title)}</span></span>`).join("");
+    const remaining = items.length - preview.length;
+    const extra = remaining ? `<span class="cv-mini-more">+${remaining}</span>` : "";
+    const descriptions = preview.map(item => `${SOURCES[item.source]} ${timeLabel(item, day)} ${item.title}`);
+    if (remaining) descriptions.push(`ほか${remaining}件`);
+    const label = `${dayLabel(day)}、${descriptions.join("、") || "予定なし"}`;
     return `<button type="button" class="cv-cell" data-cv="select" data-value="${day}" aria-label="${esc(label)}"
       aria-pressed="${day === selected}"${day === today ? ' aria-current="date"' : ""}>
       <span class="cv-number">${Number(day.slice(-2))}</span>
-      <span class="cv-dots" aria-hidden="true">${dots}</span>
       <span class="cv-previews" aria-hidden="true">${sample}${extra}</span>
     </button>`;
   });

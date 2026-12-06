@@ -36,14 +36,19 @@ function calendarGrid(days, selected, grouped, today) {
   const offset = (asDate(days[0]).getDay() + 6) % 7;
   const weekdayLabels = ["月", "火", "水", "木", "金", "土", "日"];
   const cells = days.map(key => {
-    const records = grouped.get(key);
-    const label = `${shortDate(key)}、${records?.length ?? 0}件の練習`;
+    const records = grouped.get(key) || [];
+    const shown = records.slice(0, 3);
+    const remaining = records.length - shown.length;
+    const label = [shortDate(key), `${records.length}件の練習`, ...shown.map(p => p.time || "時刻未定")];
+    if (remaining) label.push(`ほか${remaining}件`);
     return `<button type="button" class="pv-cell" data-action="pick-date" data-date="${key}"
-      aria-pressed="${key === selected}" aria-label="${label}"${key === today ? ' aria-current="date"' : ""}>
-      ${asDate(key).getDate()}${records ? '<span class="pv-dot"></span>' : ""}
+      aria-pressed="${key === selected}" aria-label="${esc(label.join("、"))}"${key === today ? ' aria-current="date"' : ""}>
+      <span class="pv-number">${asDate(key).getDate()}</span>
+      ${shown.map(p => `<span class="pv-cell-time${p.time ? "" : " pv-unscheduled"}">${esc(p.time || "未定")}</span>`).join("")}
+      ${remaining ? `<span class="pv-extra">+${remaining}</span>` : ""}
     </button>`;
   });
-  return `<div class="pv-calendar" aria-label="日付を選ぶ">
+  return `<div class="pv-calendar" role="group" aria-label="日付を選ぶ">
     ${weekdayLabels.map(day => `<span class="pv-weekday" aria-hidden="true">${day}</span>`).join("")}
     ${'<span aria-hidden="true"></span>'.repeat(offset)}${cells.join("")}
   </div>`;
