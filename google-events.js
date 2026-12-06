@@ -12,26 +12,35 @@ function midnight(key) {
   return date;
 }
 
+export function calendarDayBounds(start, end) {
+  const first = midnight(start);
+  const after = midnight(end);
+  if (after < first) throw new Error("表示する期間を確認してください。");
+  after.setDate(after.getDate() + 1);
+  return { first, after };
+}
+
 function wallTime(date) {
   return pad(date.getHours()) + ":" + pad(date.getMinutes());
 }
 
 function normalizeEvent(raw, calendar) {
-  if (!raw.id || raw.status === "cancelled") return null;
+  if (typeof raw?.id !== "string" || !raw.id || raw.status === "cancelled") return null;
   const event = {
     id: calendar.id + "/" + raw.id, calendarId: calendar.id, calendarName: calendar.name,
-    sourceIndex: calendar.sourceIndex, title: raw.summary || "予定", allDay: Boolean(raw.start?.date),
+    sourceIndex: calendar.sourceIndex, title: typeof raw.summary === "string" && raw.summary || "予定", allDay: Boolean(raw.start?.date),
   };
   if (event.allDay) {
     const first = raw.start.date;
     const end = raw.end?.date;
-    if (!datePattern.test(first) || !datePattern.test(end) || end <= first) return null;
+    if (typeof first !== "string" || typeof end !== "string" || !datePattern.test(first) || !datePattern.test(end) || end <= first) return null;
     // Google all-day dates are timezone-independent. The end date is exclusive.
     const last = new Date(end + "T12:00:00");
+    if (localDay(new Date(first + "T12:00:00")) !== first || localDay(last) !== end) return null;
     last.setDate(last.getDate() - 1);
     return { ...event, startDate: first, endDate: localDay(last), startTime: "", endTime: "", startInstant: null, endInstant: null };
   }
-  if (!raw.start?.dateTime || !raw.end?.dateTime) return null;
+  if (typeof raw.start?.dateTime !== "string" || typeof raw.end?.dateTime !== "string") return null;
   const start = new Date(raw.start.dateTime);
   const end = new Date(raw.end.dateTime);
   if (!Number.isFinite(+start) || !Number.isFinite(+end) || end < start) return null;
@@ -40,6 +49,13 @@ function normalizeEvent(raw, calendar) {
     ...event, startDate: localDay(start), endDate: localDay(last), startTime: wallTime(start), endTime: wallTime(end),
     startInstant: start.toISOString(), endInstant: end.toISOString(),
   };
+}
+
+export function addCalendarEvents(events, items, calendar, range) {
+  for (const raw of items) {
+    const event = normalizeEvent(raw, calendar);
+    if (event && event.startDate <= range.end && event.endDate >= range.start) events.set(event.id, event);
+  }
 }
 
 function errorMessage(status, detail = {}) {
@@ -64,15 +80,19 @@ function errorMessage(status, detail = {}) {
   return "Googleカレンダーを読み取れませんでした。接続状況を確認して更新してください。";
 }
 
-async function readCalendar(calendar, query, credentials, range, signal) {
+export function calendarReadFailure(calendar, status, message = errorMessage(status)) {
   const { id: calendarId, name: calendarName, sourceIndex } = calendar;
-  const failed = (status, message) => ({ events: [], errors: [{ calendarId, calendarName, sourceIndex, status, message }] });
+  return { events: [], errors: [{ calendarId, calendarName, sourceIndex, status, message }] };
+}
+
+async function readCalendar(calendar, query, credentials, range, signal) {
+  const failed = (status, message) => calendarReadFailure(calendar, status, message);
   const headers = { Accept: "application/json" };
   if (credentials.accessToken) headers.Authorization = "Bearer " + credentials.accessToken;
   else if (credentials.apiKey) headers["x-goog-api-key"] = credentials.apiKey;
   else return failed(0, "Googleに接続するか、公開カレンダー用のAPIキーを設定してください。");
 
-  const url = new URL(apiBase + encodeURIComponent(calendarId) + "/events");
+  const url = new URL(apiBase + encodeURIComponent(calendar.id) + "/events");
   url.search = query.toString();
   const events = new Map();
   const seenTokens = new Set();
@@ -91,10 +111,7 @@ async function readCalendar(calendar, query, credentials, range, signal) {
       if (!page || (page.items !== undefined && !Array.isArray(page.items))) {
         return failed(0, "Googleカレンダーから予定の一覧を取得できませんでした。");
       }
-      for (const raw of page.items || []) {
-        const event = normalizeEvent(raw, calendar);
-        if (event && event.startDate <= range.end && event.endDate >= range.start) events.set(event.id, event);
-      }
+      addCalendarEvents(events, page.items || [], calendar, range);
       if (!page.nextPageToken) return { events: [...events.values()], errors: [] };
       if (seenTokens.has(page.nextPageToken)) return failed(0, "Googleカレンダーから続きの予定を取得できませんでした。");
       seenTokens.add(page.nextPageToken);
@@ -106,13 +123,17 @@ async function readCalendar(calendar, query, credentials, range, signal) {
   }
 }
 
+export function combineCalendarResults(results) {
+  const events = results.flatMap(result => result.events);
+  events.sort((a, b) => a.startDate.localeCompare(b.startDate) || Number(b.allDay) - Number(a.allDay) ||
+    a.startTime.localeCompare(b.startTime) || a.title.localeCompare(b.title, "ja") || a.id.localeCompare(b.id));
+  return { events, errors: results.flatMap(result => result.errors) };
+}
+
 // start and end are inclusive local dates. Each source fails independently.
 export async function readGoogleEvents({ calendars = [], start, end, apiKey = "", accessToken = "", signal }) {
   signal?.throwIfAborted();
-  const first = midnight(start);
-  const after = midnight(end);
-  if (after < first) throw new Error("表示する期間を確認してください。");
-  after.setDate(after.getDate() + 1);
+  const { first, after } = calendarDayBounds(start, end);
   const query = new URLSearchParams({
     timeMin: first.toISOString(), timeMax: after.toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     singleEvents: "true", showDeleted: "false", orderBy: "startTime", maxResults: "2500",
@@ -126,8 +147,5 @@ export async function readGoogleEvents({ calendars = [], start, end, apiKey = ""
     readCalendar(calendar, query, { apiKey, accessToken }, { start, end }, signal)
   ));
   signal?.throwIfAborted();
-  const events = results.flatMap(result => result.events);
-  events.sort((a, b) => a.startDate.localeCompare(b.startDate) || Number(b.allDay) - Number(a.allDay) ||
-    a.startTime.localeCompare(b.startTime) || a.title.localeCompare(b.title, "ja") || a.id.localeCompare(b.id));
-  return { events, errors: results.flatMap(result => result.errors) };
+  return combineCalendarResults(results);
 }

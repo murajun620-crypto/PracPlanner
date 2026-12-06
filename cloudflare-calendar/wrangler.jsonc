@@ -1,0 +1,10 @@
+{
+  "name": "pracplanner-family-calendar",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": { "APP_ORIGIN": "https://murajun620-crypto.github.io" }
+}

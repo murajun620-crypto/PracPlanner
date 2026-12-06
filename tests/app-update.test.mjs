@@ -8,6 +8,28 @@ import { fileURLToPath } from "node:url";
 import { mountAppUpdate } from "../app-update.js";
 
 const builder = fileURLToPath(new URL("../scripts/prepare-pages.mjs", import.meta.url));
+const configureCalendar = fileURLToPath(new URL("../scripts/configure-calendar.mjs", import.meta.url));
+
+test("the Pages calendar configuration allows only the configured Workers origin", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "courtlog-calendar-origin-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const htmlPath = join(dir, "index.html");
+  const original = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://www.googleapis.com; object-src 'none'">`;
+  await writeFile(htmlPath, original);
+  const worker = "https://calendar.courtlog-example.workers.dev";
+  const env = { ...process.env, CALENDAR_API_KEY: "", CALENDAR_CLIENT_ID: "", CALENDAR_WORKER_ORIGIN: worker };
+
+  execFileSync(process.execPath, [configureCalendar, dir], { env });
+  const config = await readFile(join(dir, "calendar-defaults.js"), "utf8");
+  assert.ok(config.includes(JSON.stringify(worker)));
+  const updated = await readFile(htmlPath, "utf8");
+  assert.equal(updated, original.replace("connect-src 'self' ", `connect-src 'self' ${worker} `));
+
+  assert.throws(() => execFileSync(process.execPath, [configureCalendar, dir], {
+    env: { ...env, CALENDAR_WORKER_ORIGIN: worker + "/;frame-src *" }, stdio: "pipe",
+  }));
+  assert.equal(await readFile(htmlPath, "utf8"), updated);
+});
 
 test("a Pages build stamps nested modules, styles, icons and images with the manifest release", async t => {
   const dir = await mkdtemp(join(tmpdir(), "courtlog-release-"));

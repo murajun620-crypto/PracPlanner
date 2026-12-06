@@ -47,6 +47,19 @@ Googleの元の予定表には、そのブラウザーでGoogleにログイン�
 
 両端末で同じGoogle Cloud設定を使う場合は、公開アプリのリポジトリで **Settings → Secrets and variables → Actions → Variables** に `GOOGLE_CALENDAR_BROWSER_API_KEY` または `GOOGLE_CALENDAR_WEB_CLIENT_ID` を登録し、Pagesを再デプロイできます。配信されるのはウェブサイト制限付きブラウザーAPIキーと公開クライアントIDです。クライアントシークレットは使用しません。各端末は対象のカレンダーIDを登録し、非公開の場合はそれぞれ閲覧権限のあるアカウントで接続します。
 
+### 家族用の閲覧キーで非公開カレンダーを表示する
+
+Cloudflare Workers Free の中継を用意すると、各端末で初回に閲覧キーを保存するだけで、以後は部活・クラブの予定を読み込めます。独自ドメインや課金設定は不要です。[Workers Free](https://developers.cloudflare.com/workers/platform/pricing/) · [Google Calendar APIのStandard Tier](https://developers.google.com/workspace/calendar/api/guides/quotas)
+
+1. Google Calendar API を有効にした Google Cloud プロジェクトで、専用のサービスアカウントを作成します。プロジェクトの IAM ロールは空欄にします。[サービスアカウントの作成手順](https://docs.cloud.google.com/iam/docs/service-accounts-create)
+2. パソコン版Googleカレンダーで、対象の予定表の「設定と共有」→「共有する相手」→「ユーザーやグループを追加」を開きます。サービスアカウントのメールアドレスを入れ、**「予定の詳細の表示」** を選んで「送信」を押します。部活とクラブの予定表それぞれで行います。「一般公開して誰でも利用できるようにする」はオフの状態で使えます。[Googleカレンダーの共有手順](https://support.google.com/calendar/answer/37082?hl=ja)
+3. `cloudflare-calendar` のWorkerを **Workers Free** でデプロイします。Workerの **Settings → Variables and Secrets** で、サービスアカウントの鍵JSONを `GOOGLE_SERVICE_ACCOUNT_JSON`、予定表IDを `SCHOOL_CALENDAR_ID` と `CLUB_CALENDAR_ID` にSecretとして登録します。使う予定表が一つなら、一方のIDだけで使えます。鍵JSONとカレンダーIDは作業フォルダー外で管理します。[Googleの鍵作成手順](https://docs.cloud.google.com/iam/docs/keys-create-delete) · [Workerの秘密情報設定](https://developers.cloudflare.com/workers/configuration/secrets/)
+4. 各端末の閲覧キーには暗号学的にランダムな32バイトをパディングなしのbase64urlにした文字列を使います。各キーの文字列をSHA-256でハッシュ化し、その16進文字列のJSON配列を `FAMILY_READ_KEY_HASHES` のSecretに登録します。端末ごとにキーを分けると、不要になった端末のハッシュだけを外せます。
+5. GitHubの公開リポジトリで **Settings → Secrets and variables → Actions → Variables** に `CALENDAR_WORKER_ORIGIN` を登録し、Pagesを再デプロイします。値は `https://<worker>.<account>.workers.dev` の形式です。公開されるのはこのURLだけです。
+6. 各端末の「カレンダー」で「家族用の閲覧キーを登録」を押し、その端末のキーを直接アプリに入力して設定を保存します。共有先側の設定が済むと、月・週・日に予定が表示されます。
+
+中継APIが返すのは、指定した予定表の予定名と開始・終了日時の表示に必要な項目です。各端末の閲覧キーはその端末のブラウザーに保存されます。Googleの秘密鍵はWorker側で管理し、家族の練習記録は既存の非公開リポジトリで同期します。
+
 ## アプリの更新
 
 画面の「v1.0.0」のような表示で、使用中のバージョンを確認できます。「アプリを更新」を押すと最新の公開版を確認し、更新があれば開いている画面を読み込み直します。練習記録と連携設定は引き継がれます。Googleカレンダーの予定だけを読み直すときは、カレンダー画面の「予定を更新」を使います。

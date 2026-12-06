@@ -67,6 +67,7 @@
 .pp-cal .pp-cal-settings summary::-webkit-details-marker { display: none; }
 .pp-cal .pp-cal-form { display: grid; gap: 10px; margin: 14px 0 0; }
 .pp-cal .pp-cal-form label { display: grid; gap: 4px; margin: 0; }
+.team-id-fields { display: grid; gap: 10px; }
 .pp-cal .pp-cal-form [hidden] { display: none; }
 .pp-cal .pp-cal-form small { margin: 0; font-weight: 500; }
 .pp-cal .pp-cal-form .pp-cal-btn { justify-self: start; }
